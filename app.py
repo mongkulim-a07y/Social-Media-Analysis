@@ -1,0 +1,330 @@
+import re
+import time
+import mysql.connector
+import pandas as pd
+import requests
+import streamlit as st
+from pathlib import Path
+from modern import apply_style, show_dashboard
+
+# ---- Settings: change these to match your computer ----
+HOST = "localhost"
+DATABASE = "social_media"
+APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
+READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by readonly_user.sql
+MODEL = "qwen2.5-coder:7b"
+BACKUP_MODEL = "qwen2.5-coder:3b"   # smaller and faster, used if MODEL is not installed
+# Optional: put a Gemini API key in gemini_key.txt to use Gemini first. NEVER share that file.
+GEMINI_KEY_FILE = Path(__file__).parent / "gemini_key.txt"
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]   # fast models, tried in this order
+
+SCHEMA = """MySQL 8 database.
+users(user_id, username, gender, country, created_at)
+posts(post_id, user_id, content, post_type['text','photo','video'], created_at)
+comments(comment_id, post_id, user_id, comment_text, created_at)
+likes(user_id, post_id, created_at)
+shares(share_id, user_id, post_id, created_at)
+follows(follower_id, followee_id, created_at)  -- followee is the one being followed
+hashtags(hashtag_id, tag_name)
+post_hashtags(post_id, hashtag_id)
+interactions(interaction_type['like','comment','share'], user_id, post_id, created_at)  -- user_id is who made the interaction
+user_summary(user_id, username, country, total_posts, followers, engagement_received)
+Use these exact names. interactions and user_summary are views: never write view_interactions or view_user_summary.
+Engagement = likes + comments + shares.
+likes, comments and shares are TABLES, not columns of posts.
+For the engagement of a post ALWAYS use the function GetEngagement(post_id). Do not join likes, comments or shares for it.
+Example, average engagement by post type:
+SELECT post_type, AVG(GetEngagement(post_id)) AS avg_engagement FROM posts
+GROUP BY post_type ORDER BY avg_engagement DESC
+For followers, post counts or engagement per user ALWAYS use the view user_summary. Show usernames, not only IDs.
+Example, who has the most followers:
+SELECT username, followers FROM user_summary ORDER BY followers DESC, username LIMIT 1
+Example, how many users never posted:
+SELECT COUNT(*) AS never_posted FROM user_summary WHERE total_posts = 0
+When joining tables ALWAYS put the table alias before every column, such as u.user_id.
+Example, users and posts for each country:
+SELECT u.country, COUNT(DISTINCT u.user_id) AS total_users, COUNT(p.post_id) AS total_posts
+FROM users u LEFT JOIN posts p ON u.user_id = p.user_id
+GROUP BY u.country ORDER BY total_users DESC, total_posts DESC
+LEFT JOIN keeps users with no posts, and GetEngagement gives 0 for them, which makes averages too low.
+For average engagement per post after a LEFT JOIN ALWAYS count only real posts:
+AVG(CASE WHEN p.post_id IS NOT NULL THEN GetEngagement(p.post_id) END) AS avg_engagement
+Example, the user who made the most interactions in each country:
+SELECT country, username, total_interactions FROM (
+SELECT u.country, u.username, COUNT(*) AS total_interactions,
+RANK() OVER (PARTITION BY u.country ORDER BY COUNT(*) DESC) AS rnk
+FROM users u JOIN interactions i ON i.user_id = u.user_id
+GROUP BY u.user_id, u.country, u.username) t
+WHERE rnk = 1 ORDER BY total_interactions DESC"""
+
+
+CHANGE_RULES = """
+Reply with ONE INSERT, UPDATE or DELETE statement only, no explanation. UPDATE and DELETE must have a specific WHERE.
+Change only the tables. NEVER change user_summary or interactions: they are views calculated from the tables.
+In INSERT never give user_id for a new user, post_id for a new post, or created_at: MySQL fills them in.
+Totals are not stored. A like is one row in likes: one user liking one post, at most once per post.
+Example, add 3 likes to user "someone" (3 different users like their newest post):
+INSERT INTO likes (user_id, post_id)
+SELECT u.user_id, p.post_id FROM users u
+JOIN (SELECT MAX(post_id) AS post_id FROM posts WHERE user_id = (SELECT user_id FROM users WHERE username = 'someone')) p
+WHERE p.post_id IS NOT NULL AND u.username <> 'someone'
+AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.user_id = u.user_id AND l.post_id = p.post_id)
+ORDER BY u.user_id LIMIT 3"""
+
+
+def connect(readonly=True):
+    user, password = (READ_USER, READ_PASSWORD) if readonly else (APP_USER, APP_PASSWORD)
+    return mysql.connector.connect(host=HOST, database=DATABASE, user=user,
+                                   password=password, autocommit=True)
+
+
+def query(sql, params=None):
+    """Run a SELECT with the read-only account."""
+    con = connect()
+    try:
+        cur = con.cursor()
+        cur.execute(sql, params)
+        return pd.DataFrame(cur.fetchall(), columns=cur.column_names)
+    finally:
+        con.close()
+
+
+def change(sql, params=None):
+    """Run INSERT, UPDATE or DELETE. Returns the number of rows changed."""
+    con = connect(readonly=False)
+    try:
+        cur = con.cursor()
+        cur.execute(sql, params)
+        return cur.rowcount
+    finally:
+        con.close()
+
+
+def allowed(sql):
+    """Only one INSERT, UPDATE or DELETE, and the last two need a WHERE."""
+    first = sql.lower().split(None, 1)[0] if sql else ""
+    return first in ("insert", "update", "delete") and ";" not in sql and (
+        first == "insert" or "where" in sql.lower())
+
+
+def check(sql):
+    """Ask MySQL to check a change without running it. Returns the error, or None."""
+    view = re.match(r"(insert\s+into|update|delete\s+from)\s+`?(user_summary|interactions)\b", sql, re.I)
+    if view:
+        return f"{view.group(2)} is a view calculated from the tables, so it cannot be changed"
+    con = connect(readonly=False)
+    try:
+        cur = con.cursor()
+        cur.execute("EXPLAIN " + sql)
+        cur.fetchall()
+    except mysql.connector.Error as e:
+        # 1345: this account may not EXPLAIN a view, but reading one is fine
+        return None if e.errno == 1345 else e.msg
+    finally:
+        con.close()
+
+
+def save(sql, params):
+    try:
+        rows = change(sql, params)
+        if rows:
+            st.success(f"Done. Rows changed: {rows}")
+        else:
+            st.warning("Nothing changed. Check that the user or post exists. "
+                       "A user needs at least one post before it can get likes.")
+    except mysql.connector.Error as e:
+        st.error(e.msg)   # trigger messages appear here
+
+
+def pick_model():
+    """Use MODEL, or BACKUP_MODEL when only that one is installed."""
+    import ollama
+    installed = [m.model for m in ollama.list().models]
+    return BACKUP_MODEL if MODEL not in installed and BACKUP_MODEL in installed else MODEL
+
+
+def gemini_key():
+    """The key from gemini_key.txt, or an empty string."""
+    try:
+        return GEMINI_KEY_FILE.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def ask_gemini(key, system, prompt):
+    """Ask Gemini. Raises RuntimeError with a short reason if no model answers."""
+    reason = "no answer"
+    for model in GEMINI_MODELS:
+        try:
+            reply = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key}, timeout=(5, 15),
+                json={"systemInstruction": {"parts": [{"text": system}]},
+                      "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                      "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}}})
+        except requests.Timeout:
+            reason = "it took too long"
+            continue
+        except (requests.RequestException, ValueError, UnicodeError):
+            raise RuntimeError("no internet connection, or the key is not valid text") from None
+        if reply.status_code in (400, 401, 403):
+            raise RuntimeError("the key or request was refused")
+        if reply.status_code == 200:
+            parts = (reply.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            if text.strip():
+                return text, model
+        reason = {200: "it gave an empty answer", 429: "the free limit was reached"}.get(reply.status_code, f"Google error {reply.status_code}")
+    raise RuntimeError(reason)
+
+
+def ask_ollama(system, prompt):
+    import ollama
+    model = pick_model()
+    reply = ollama.chat(model=model, options={"temperature": 0},
+                        messages=[{"role": "system", "content": system},
+                                  {"role": "user", "content": prompt}])
+    return reply["message"]["content"], model
+
+
+def ask_ai(system, prompt):
+    """Gemini first if there is a key, otherwise (or if it fails) Ollama."""
+    state, text, key = st.session_state, None, gemini_key()
+    if key and time.time() >= state.get("gemini_retry_at", 0):
+        try:
+            text, model = ask_gemini(key, system, prompt)
+            state.ai_used = f"Answered by Gemini ({model})"
+        except RuntimeError as e:
+            state.gemini_problem = str(e)
+            state.gemini_retry_at = time.time() + 60   # do not wait for Gemini again straight away
+    if text is None:
+        note = f". Gemini was not used: {state.gemini_problem}" if key else ""
+        try:
+            text, model = ask_ollama(system, prompt)
+        except Exception as e:
+            raise RuntimeError(f"Ollama: {e}{note}") from None
+        state.ai_used = f"Answered by Ollama ({model}){note}"
+    if "```" in text:
+        text = text.split("```")[1].removeprefix("sql")
+    return text.strip().rstrip(";")
+
+
+def manage():
+    st.header("Manage data")
+    t1, t2, t3, t4 = st.tabs(["Users", "Posts", "Follows", "User stats"])
+    with t1, st.form("user"):
+        name = st.text_input("Username")
+        gender = st.selectbox("Gender", ["Female", "Male", "Other"])
+        country = st.text_input("Country", "Cambodia")
+        if st.form_submit_button("Add user") and name:
+            save("INSERT INTO users (username, gender, country) VALUES (%s,%s,%s)",
+                 (name, gender, country))
+    with t2:
+        action = st.radio("Action", ["Add", "Edit", "Delete"], horizontal=True)
+        with st.form("post"):
+            ident = st.number_input("User ID" if action == "Add" else "Post ID", 1, step=1)
+            if action != "Delete":
+                content = st.text_area("Content")
+            if action == "Add":
+                kind = st.selectbox("Type", ["text", "photo", "video"])
+            if st.form_submit_button(f"{action} post"):
+                if action == "Delete":
+                    save("DELETE FROM posts WHERE post_id=%s", (ident,))
+                elif not content:
+                    st.warning("Write some content first.")
+                elif action == "Add":
+                    save("INSERT INTO posts (user_id, content, post_type) VALUES (%s,%s,%s)",
+                         (ident, content, kind))
+                else:
+                    save("UPDATE posts SET content=%s WHERE post_id=%s", (content, ident))
+    with t3, st.form("follow"):
+        a = st.number_input("Follower user ID", 1, step=1)
+        b = st.number_input("Followed user ID", 1, step=1)
+        st.caption("Use the same ID twice to show your trigger blocking it.")
+        if st.form_submit_button("Add follow"):
+            save("INSERT INTO follows (follower_id, followee_id) VALUES (%s,%s)", (a, b))
+    with t4:
+        uid = st.number_input("User ID", 1, step=1, key="stats")
+        con = connect()
+        try:
+            cur = con.cursor()
+            cur.callproc("GetUserStats", (uid,))
+            for r in cur.stored_results():
+                st.dataframe(pd.DataFrame(r.fetchall(), columns=r.column_names), hide_index=True)
+        finally:
+            con.close()
+
+
+def assistant():
+    st.header("AI assistant")
+    mode = st.radio("I want to", ["Ask about the data", "Change the data"], horizontal=True)
+    text = st.text_input("Type your question or instruction")
+    asking = mode == "Ask about the data"
+
+    if st.button("Ask AI" if asking else "Suggest SQL") and text:
+        st.session_state.pop("pending", None)
+        try:
+            if asking:
+                rules = SCHEMA + "\nReply with ONE SELECT statement only, no explanation."
+                sql = ask_ai(rules, text)
+                for attempt in range(2):
+                    st.code(sql, language="sql")
+                    if not sql.lower().startswith(("select", "with")) or ";" in sql:
+                        st.error("Only a single SELECT is allowed. Try rephrasing.")
+                        return
+                    try:
+                        df = query(sql)
+                        break
+                    except mysql.connector.Error as e:
+                        if attempt:
+                            raise
+                        st.info(f"MySQL said: {e.msg}. Asking the AI to fix it.")
+                        sql = ask_ai(rules, f"{text}\nThis SQL failed:\n{sql}\n"
+                                            f"MySQL error: {e.msg}\nWrite the corrected SELECT.")
+                st.dataframe(df, hide_index=True)
+                st.write(ask_ai("Explain the result in 2-3 simple sentences. Use only the data given.",
+                                f"Question: {text}\nResult:\n{df.head(50).to_csv(index=False)}"))
+                st.caption(st.session_state.ai_used)
+            else:
+                sql = ask_ai(SCHEMA + CHANGE_RULES, text)
+                problem = check(sql) if allowed(sql) else None
+                if problem:   # let the AI correct itself once
+                    sql = ask_ai(SCHEMA + CHANGE_RULES, f"{text}\nThis SQL failed:\n{sql}\n"
+                                 f"MySQL error: {problem}\nWrite the corrected statement.")
+                    problem = check(sql) if allowed(sql) else None
+                if problem:
+                    st.code(sql, language="sql")
+                    st.error(f"This SQL would not work: {problem}. Try rephrasing.")
+                else:
+                    st.session_state.pending = sql
+        except Exception as e:
+            st.error(f"That didn't work: {e}")
+
+    if not asking and "pending" in st.session_state:
+        sql = st.session_state.pending
+        st.code(sql, language="sql")
+        st.caption(st.session_state.get("ai_used", ""))
+        if not allowed(sql):
+            st.error("This statement is not allowed. Try rephrasing.")
+        else:
+            st.warning("Read the SQL carefully. It changes your real data.")
+            if st.button("Confirm and run"):
+                del st.session_state.pending
+                save(sql, None)
+
+
+st.set_page_config(page_title="Social Media Data Analysis", layout="wide")
+apply_style()
+
+theme = Path(__file__).parent / ".streamlit" / "config.toml"
+if not theme.exists():   # created once; restart the app to apply it
+    theme.parent.mkdir(exist_ok=True)
+    theme.write_text('[theme]\nbase="light"\nprimaryColor="#4C6FFF"\n'
+                     'backgroundColor="#F6F7FB"\nsecondaryBackgroundColor="#FFFFFF"\n'
+                     'textColor="#1F2440"\n')
+
+page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Manage data", "AI assistant"])
+try:
+    {"Dashboard": lambda: show_dashboard(query), "Manage data": manage, "AI assistant": assistant}[page]()
+except mysql.connector.Error as e:
+    st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")

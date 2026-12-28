@@ -1,0 +1,25 @@
+# Secret: your Gemini API key. NEVER upload this.
+gemini_key*
+*.key
+.env
+.streamlit/secrets.toml
+
+# Made automatically by the app (theme settings)
+.streamlit/config.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Zip files for sharing
+*.zip
+
+# Temporary files from Word, Windows and editors
+~$*
+*.tmp
+*.log
+Thumbs.db
+desktop.ini
+.vscode/

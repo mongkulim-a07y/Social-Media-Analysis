@@ -1,0 +1,3 @@
+# Windows needs these line endings, or the .bat files can fail after a GitHub download
+*.bat text eol=crlf
+*.docx binary
