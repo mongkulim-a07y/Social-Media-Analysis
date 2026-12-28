@@ -46,7 +46,13 @@ After a new setup, the dashboard shows **100 users, 400 posts and 3,703 interact
 
 ## Choose the AI
 
-The app uses Gemini if you add a key. Without a key, or if Gemini fails, it uses Ollama. The label under each answer shows which one was used.
+Use the **Which AI?** switch at the top of the AI assistant page:
+
+- **Automatic:** uses Gemini if you add a key. Without a key, or if Gemini fails, it uses Ollama.
+- **Gemini (online):** uses only the Gemini model you choose from the list.
+- **Ollama (local):** uses only the Ollama model you choose. The list shows the models installed on your laptop.
+
+The label under each answer shows which AI was used.
 
 | | Gemini | Ollama |
 |---|---|---|

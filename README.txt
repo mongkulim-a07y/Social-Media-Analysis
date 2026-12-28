@@ -25,6 +25,7 @@ GEMINI (OPTIONAL, MUCH FASTER AI)
   2. In this folder, make a text file named gemini_key.txt
   3. Paste only the key in it and save.
   The app then uses Gemini first, and Ollama if Gemini does not work.
+  To choose the AI yourself, use the "Which AI?" switch on the AI page.
   NEVER share your key or send gemini_key.txt to anyone.
   Gemini needs internet. Your questions and the results go to Google,
   so do not use it with real people's information.

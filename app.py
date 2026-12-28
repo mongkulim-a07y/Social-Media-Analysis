@@ -17,6 +17,7 @@ BACKUP_MODEL = "qwen2.5-coder:3b"   # smaller and faster, used if MODEL is not i
 # Optional: put a Gemini API key in gemini_key.txt to use Gemini first. NEVER share that file.
 GEMINI_KEY_FILE = Path(__file__).parent / "gemini_key.txt"
 GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]   # fast models, tried in this order
+AUTO, GEMINI, OLLAMA = "Automatic", "Gemini (online)", "Ollama (local)"   # the choices on the AI page
 
 SCHEMA = """MySQL 8 database.
 users(user_id, username, gender, country, created_at)
@@ -136,10 +137,33 @@ def save(sql, params):
         st.error(e.msg)   # trigger messages appear here
 
 
+@st.cache_data(ttl=20, show_spinner=False)
+def ollama_models():
+    """Models installed on this laptop. Empty if Ollama is not running."""
+    try:
+        import ollama
+        return sorted(m.model for m in ollama.list().models)
+    except Exception:
+        return []
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def gemini_models(key):
+    """Gemini 3 and newer Flash models that this key can use, newest first."""
+    try:
+        reply = requests.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                             headers={"x-goog-api-key": key}, timeout=10)
+        names = [m["name"].removeprefix("models/") for m in reply.json().get("models", [])
+                 if "generateContent" in m.get("supportedGenerationMethods", [])]
+    except (requests.RequestException, ValueError, UnicodeError):
+        names = []
+    found = [n for n in names if re.fullmatch(r"gemini-([3-9]|\d\d)(\.\d+)?-flash(-lite)?", n)]
+    return sorted(found, key=lambda n: float(n.split("-")[1]), reverse=True) or GEMINI_MODELS
+
+
 def pick_model():
     """Use MODEL, or BACKUP_MODEL when only that one is installed."""
-    import ollama
-    installed = [m.model for m in ollama.list().models]
+    installed = ollama_models()
     return BACKUP_MODEL if MODEL not in installed and BACKUP_MODEL in installed else MODEL
 
 
@@ -151,14 +175,14 @@ def gemini_key():
         return ""
 
 
-def ask_gemini(key, system, prompt):
+def ask_gemini(key, system, prompt, models=GEMINI_MODELS, wait=15):
     """Ask Gemini. Raises RuntimeError with a short reason if no model answers."""
     reason = "no answer"
-    for model in GEMINI_MODELS:
+    for model in models:
         try:
             reply = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": key}, timeout=(5, 15),
+                headers={"x-goog-api-key": key}, timeout=(5, wait),
                 json={"systemInstruction": {"parts": [{"text": system}]},
                       "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                       "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}}})
@@ -174,39 +198,88 @@ def ask_gemini(key, system, prompt):
             text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
             if text.strip():
                 return text, model
-        reason = {200: "it gave an empty answer", 429: "the free limit was reached"}.get(reply.status_code, f"Google error {reply.status_code}")
+        reason = {200: "it gave an empty answer", 404: "this model is not available",
+                  429: "the free limit was reached", 503: "this model is too busy right now",
+                  }.get(reply.status_code, f"Google error {reply.status_code}")
     raise RuntimeError(reason)
 
 
-def ask_ollama(system, prompt):
+def ask_ollama(system, prompt, model=None):
     import ollama
-    model = pick_model()
+    model = model or pick_model()
     reply = ollama.chat(model=model, options={"temperature": 0},
                         messages=[{"role": "system", "content": system},
                                   {"role": "user", "content": prompt}])
     return reply["message"]["content"], model
 
 
-def ask_ai(system, prompt):
+def ask_automatic(system, prompt):
     """Gemini first if there is a key, otherwise (or if it fails) Ollama."""
-    state, text, key = st.session_state, None, gemini_key()
+    state, key = st.session_state, gemini_key()
     if key and time.time() >= state.get("gemini_retry_at", 0):
         try:
             text, model = ask_gemini(key, system, prompt)
-            state.ai_used = f"Answered by Gemini ({model})"
+            return text, f"Answered by Gemini ({model})"
         except RuntimeError as e:
             state.gemini_problem = str(e)
             state.gemini_retry_at = time.time() + 60   # do not wait for Gemini again straight away
-    if text is None:
-        note = f". Gemini was not used: {state.gemini_problem}" if key else ""
+    note = f". Gemini was not used: {state.gemini_problem}" if key else ""
+    try:
+        text, model = ask_ollama(system, prompt)
+    except Exception as e:
+        raise RuntimeError(f"Ollama: {e}{note}") from None
+    return text, f"Answered by Ollama ({model}){note}"
+
+
+def ask_ai(system, prompt):
+    """Send the prompt to the AI chosen on the page and return its reply."""
+    state = st.session_state
+    choice = state.get("ai_choice") or AUTO
+    if choice == GEMINI:   # only the chosen model, no switching to another AI
         try:
-            text, model = ask_ollama(system, prompt)
-        except Exception as e:
-            raise RuntimeError(f"Ollama: {e}{note}") from None
-        state.ai_used = f"Answered by Ollama ({model}){note}"
+            text, model = ask_gemini(gemini_key(), system, prompt, [state.gemini_model], wait=45)
+        except RuntimeError as e:
+            raise RuntimeError(f"Gemini: {e}. Choose another model or {AUTO}") from None
+        state.ai_used = f"Answered by Gemini ({model})"
+    elif choice == OLLAMA:
+        text, model = ask_ollama(system, prompt, state.ollama_model)
+        state.ai_used = f"Answered by Ollama ({model})"
+    else:
+        text, state.ai_used = ask_automatic(system, prompt)
     if "```" in text:
         text = text.split("```")[1].removeprefix("sql")
     return text.strip().rstrip(";")
+
+
+def choose_ai():
+    """The AI switch and model list. Returns False if the chosen AI cannot be used."""
+    state = st.session_state
+    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    state.setdefault("ai_choice", AUTO)
+    choice = left.segmented_control("Which AI?", [AUTO, GEMINI, OLLAMA], key="ai_choice") or AUTO
+    if choice == AUTO:
+        st.caption("Uses Gemini if there is a key and it works. If not, it uses Ollama.")
+        return True
+    if choice == GEMINI:
+        key = gemini_key()
+        if not key:
+            st.warning("No Gemini key found. Put your key in a file named gemini_key.txt "
+                       "in the app folder. See README.txt.")
+            return False
+        models, name, default = gemini_models(key), "gemini_model", GEMINI_MODELS[0]
+        note = "Fast, but needs internet. Your questions and the results go to Google."
+    else:
+        models, name, default = ollama_models(), "ollama_model", pick_model()
+        if not models:
+            st.warning("Ollama is not running or has no models. Open Ollama from the Start menu, "
+                       "wait 20 seconds and try again.")
+            return False
+        note = "Private and works without internet, but slower."
+    if state.get(name) not in models:   # first time, or the model was removed
+        state[name] = default if default in models else models[0]
+    right.selectbox("Model", models, key=name)
+    st.caption(note)
+    return True
 
 
 def manage():
@@ -257,11 +330,12 @@ def manage():
 
 def assistant():
     st.header("AI assistant")
+    ready = choose_ai()
     mode = st.radio("I want to", ["Ask about the data", "Change the data"], horizontal=True)
     text = st.text_input("Type your question or instruction")
     asking = mode == "Ask about the data"
 
-    if st.button("Ask AI" if asking else "Suggest SQL") and text:
+    if st.button("Ask AI" if asking else "Suggest SQL", disabled=not ready) and text:
         st.session_state.pop("pending", None)
         try:
             if asking:
@@ -322,6 +396,10 @@ if not theme.exists():   # created once; restart the app to apply it
     theme.write_text('[theme]\nbase="light"\nprimaryColor="#4C6FFF"\n'
                      'backgroundColor="#F6F7FB"\nsecondaryBackgroundColor="#FFFFFF"\n'
                      'textColor="#1F2440"\n')
+
+for name in ("ai_choice", "gemini_model", "ollama_model"):   # remember the AI when changing page
+    if name in st.session_state:
+        st.session_state[name] = st.session_state[name]
 
 page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Manage data", "AI assistant"])
 try:
