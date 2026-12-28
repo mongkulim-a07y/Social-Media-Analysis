@@ -11,7 +11,7 @@ from modern import apply_style, show_dashboard
 HOST = "localhost"
 DATABASE = "social_media"
 APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
-READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by readonly_user.sql
+READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by sql/readonly_user.sql
 MODEL = "qwen2.5-coder:7b"
 BACKUP_MODEL = "qwen2.5-coder:3b"   # smaller and faster, used if MODEL is not installed
 # Optional: put a Gemini API key in gemini_key.txt to use Gemini first. NEVER share that file.

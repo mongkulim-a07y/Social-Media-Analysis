@@ -7,7 +7,7 @@ echo   Social Media App - first-time setup
 echo ============================================
 echo.
 if not exist "app.py" goto notunzipped
-if not exist "1_DDL.sql" goto notunzipped
+if not exist "sql\1_DDL.sql" goto notunzipped
 
 rem ---------- 1. Python ----------
 echo [1/4] Checking Python...
@@ -60,13 +60,13 @@ set "ANSWER="
 set /p "ANSWER=Type YES to continue: "
 if /i not "%ANSWER%"=="YES" goto dbskipped
 set "ALLSQL=%TEMP%\social_media_setup_%RANDOM%.sql"
-type "1_DDL.sql" > "%ALLSQL%"
+type "sql\1_DDL.sql" > "%ALLSQL%"
 echo.>> "%ALLSQL%"
-type "2_View_Procedure_Function_Trigger.sql" >> "%ALLSQL%"
+type "sql\2_View_Procedure_Function_Trigger.sql" >> "%ALLSQL%"
 echo.>> "%ALLSQL%"
-type "readonly_user.sql" >> "%ALLSQL%"
+type "sql\readonly_user.sql" >> "%ALLSQL%"
 echo.>> "%ALLSQL%"
-type "app_user.sql" >> "%ALLSQL%"
+type "sql\app_user.sql" >> "%ALLSQL%"
 :askroot
 echo.
 echo Type your MySQL root password and press Enter. Nothing shows while you type.

@@ -87,10 +87,10 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 ## Set it up by hand
 
 1. In MySQL Workbench, log in as root and run these files in order:
-   1. `1_DDL.sql` (deletes and rebuilds the `social_media` database)
-   2. `2_View_Procedure_Function_Trigger.sql`
-   3. `readonly_user.sql`
-   4. `app_user.sql`
+   1. `sql/1_DDL.sql` (deletes and rebuilds the `social_media` database)
+   2. `sql/2_View_Procedure_Function_Trigger.sql`
+   3. `sql/readonly_user.sql`
+   4. `sql/app_user.sql`
 2. In PowerShell, inside the app folder, run:
 
    ```powershell
@@ -106,14 +106,14 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 |---|---|
 | `app.py` | Main program: settings, database, Manage data and AI pages |
 | `modern.py` | Dashboard design and queries |
-| `1_DDL.sql` | Creates the 8 tables and the sample data |
-| `2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
-| `readonly_user.sql` | Creates the read-only account |
-| `app_user.sql` | Creates the account that can change data |
+| `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
+| `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
+| `sql/readonly_user.sql` | Creates the read-only account |
+| `sql/app_user.sql` | Creates the account that can change data |
 | `Setup.bat` | Sets everything up the first time |
 | `Start App.bat` | Opens the app |
 | `requirements.txt` | Python packages |
-| `Web_App_Build_Guide.docx` | How the app was built |
+| `docs/Web_App_Build_Guide.docx` | How the app was built |
 
 ## Fix a problem
 
