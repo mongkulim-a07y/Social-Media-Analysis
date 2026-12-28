@@ -56,7 +56,26 @@ SELECT u.country, u.username, COUNT(*) AS total_interactions,
 RANK() OVER (PARTITION BY u.country ORDER BY COUNT(*) DESC) AS rnk
 FROM users u JOIN interactions i ON i.user_id = u.user_id
 GROUP BY u.user_id, u.country, u.username) t
-WHERE rnk = 1 ORDER BY total_interactions DESC"""
+WHERE rnk = 1 ORDER BY total_interactions DESC
+For the top user in each group (month, country, hashtag) ALWAYS show everyone who tied: use RANK() = 1, never LIMIT 1.
+For monthly questions work out the month in a WITH query first, then group by it.
+Example, for each month the new posts, total engagement and the user who posted the most:
+WITH m AS (SELECT p.post_id, p.user_id, DATE_FORMAT(p.created_at, '%Y-%m') AS post_month FROM posts p),
+totals AS (SELECT m.post_month, COUNT(*) AS new_posts, SUM(GetEngagement(m.post_id)) AS total_engagement
+FROM m GROUP BY m.post_month),
+ranked AS (SELECT m.post_month, u.username, COUNT(*) AS posts_by_user,
+RANK() OVER (PARTITION BY m.post_month ORDER BY COUNT(*) DESC) AS rnk
+FROM m JOIN users u ON u.user_id = m.user_id GROUP BY m.post_month, u.user_id, u.username)
+SELECT t.post_month, t.new_posts, t.total_engagement,
+GROUP_CONCAT(r.username ORDER BY r.username SEPARATOR ', ') AS top_posters, MAX(r.posts_by_user) AS posts_each
+FROM totals t JOIN ranked r ON r.post_month = t.post_month AND r.rnk = 1
+GROUP BY t.post_month, t.new_posts, t.total_engagement ORDER BY t.post_month DESC"""
+
+EXPLAIN = "Explain the result in 2-3 simple sentences. Use only the data given."
+COMPARE = """
+Each column is separate: the row with the highest value in one column may not be the highest in another.
+For highest and lowest use ONLY the checked facts, and name the column you mean. Do not say a row is best overall.
+If several names share first place, say that they tied."""
 
 
 CHANGE_RULES = """
@@ -299,6 +318,25 @@ def choose_ai():
     return True
 
 
+def highs_and_lows(df):
+    """The true highest and lowest value of each number column, as text for the AI."""
+    numbers = {}
+    for name in df.columns:
+        values = pd.to_numeric(df[name], errors="coerce")
+        if values.notna().any() and values.notna().sum() == df[name].notna().sum() and not name.endswith("_id"):
+            numbers[name] = values
+    labels = [name for name in df.columns if name not in numbers]
+    if len(df) < 2 or not labels:
+        return ""
+    lines = []
+    for name, values in numbers.items():
+        for word, value in (("highest", values.max()), ("lowest", values.min())):
+            rows = df[labels[0]][values == value].astype(str).tolist()
+            more = f" and {len(rows) - 5} more" if len(rows) > 5 else ""
+            lines.append(f"{name}: {word} is {value:g} ({', '.join(rows[:5])}{more})")
+    return "\n".join(lines)
+
+
 def manage():
     st.header("Manage data")
     t1, t2, t3, t4 = st.tabs(["Users", "Posts", "Follows", "User stats"])
@@ -368,14 +406,19 @@ def assistant():
                         df = query(sql)
                         break
                     except mysql.connector.Error as e:
-                        if attempt:
+                        if attempt or 2000 <= (e.errno or 0) < 3000:   # 2xxx: lost connection, not bad SQL
                             raise
                         st.info(f"MySQL said: {e.msg}. Asking the AI to fix it.")
                         sql = ask_ai(rules, f"{text}\nThis SQL failed:\n{sql}\n"
                                             f"MySQL error: {e.msg}\nWrite the corrected SELECT.")
                 st.dataframe(df, hide_index=True)
-                st.write(ask_ai("Explain the result in 2-3 simple sentences. Use only the data given.",
-                                f"Question: {text}\nResult:\n{df.head(50).to_csv(index=False)}"))
+                facts = highs_and_lows(df)
+                st.write(ask_ai(EXPLAIN + (COMPARE if facts else ""),
+                                f"Question: {text}\nResult:\n{df.head(50).to_csv(index=False)}"
+                                + (f"\nChecked facts:\n{facts}" if facts else "")))
+                if facts:
+                    with st.expander("Highest and lowest values (calculated by the app, not the AI)"):
+                        st.text(facts)
                 st.caption(ai_label())
             else:
                 sql = ask_ai(SCHEMA + CHANGE_RULES, text)
