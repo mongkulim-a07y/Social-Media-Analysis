@@ -232,6 +232,23 @@ def ask_automatic(system, prompt):
 
 
 def ask_ai(system, prompt):
+    """Ask the chosen AI, show a live timer, and add up the thinking time."""
+    start = time.perf_counter()
+    try:
+        with st.spinner("Thinking...", show_time=True):
+            return ask_chosen_ai(system, prompt)
+    finally:
+        st.session_state.ai_seconds = st.session_state.get("ai_seconds", 0) + time.perf_counter() - start
+
+
+def ai_label():
+    """For example: Answered by Gemini (model) · Thought for 1m 5s"""
+    seconds = max(1, round(st.session_state.get("ai_seconds", 0)))
+    minutes, seconds = divmod(seconds, 60)
+    return f"{st.session_state.ai_used} · Thought for {f'{minutes}m ' if minutes else ''}{seconds}s"
+
+
+def ask_chosen_ai(system, prompt):
     """Send the prompt to the AI chosen on the page and return its reply."""
     state = st.session_state
     choice = state.get("ai_choice") or AUTO
@@ -337,6 +354,7 @@ def assistant():
 
     if st.button("Ask AI" if asking else "Suggest SQL", disabled=not ready) and text:
         st.session_state.pop("pending", None)
+        st.session_state.ai_seconds = 0
         try:
             if asking:
                 rules = SCHEMA + "\nReply with ONE SELECT statement only, no explanation."
@@ -358,7 +376,7 @@ def assistant():
                 st.dataframe(df, hide_index=True)
                 st.write(ask_ai("Explain the result in 2-3 simple sentences. Use only the data given.",
                                 f"Question: {text}\nResult:\n{df.head(50).to_csv(index=False)}"))
-                st.caption(st.session_state.ai_used)
+                st.caption(ai_label())
             else:
                 sql = ask_ai(SCHEMA + CHANGE_RULES, text)
                 problem = check(sql) if allowed(sql) else None
@@ -377,7 +395,7 @@ def assistant():
     if not asking and "pending" in st.session_state:
         sql = st.session_state.pending
         st.code(sql, language="sql")
-        st.caption(st.session_state.get("ai_used", ""))
+        st.caption(ai_label())
         if not allowed(sql):
             st.error("This statement is not allowed. Try rephrasing.")
         else:
