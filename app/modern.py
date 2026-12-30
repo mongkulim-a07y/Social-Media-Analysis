@@ -45,7 +45,7 @@ CSS = """<style>
 
 
 def apply_style():
-    path = Path(__file__).parent / ".streamlit" / "config.toml"
+    path = Path(__file__).parent.parent / ".streamlit" / "config.toml"
     path.parent.mkdir(exist_ok=True)
     if not path.exists() or path.read_text() != THEME:
         path.write_text(THEME)   # colours apply after the app is restarted

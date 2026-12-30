@@ -319,7 +319,7 @@ def choose_ai():
         key = gemini_key()
         if not key:
             st.warning("No Gemini key found. Put GEMINI_API_KEY=your_key in a file named .env "
-                       "in the app folder. See README.txt.")
+                       "in the main folder. See README.txt.")
             return False
         models, name, default = gemini_models(key), "gemini_model", GEMINI_MODELS[0]
         note = "Fast, but needs internet. Your questions and the results go to Google."
@@ -472,7 +472,7 @@ def assistant():
 st.set_page_config(page_title="Social Media Data Analysis", layout="wide")
 apply_style()
 
-theme = Path(__file__).parent / ".streamlit" / "config.toml"
+theme = Path(__file__).parent.parent / ".streamlit" / "config.toml"
 if not theme.exists():   # created once; restart the app to apply it
     theme.parent.mkdir(exist_ok=True)
     theme.write_text('[theme]\nbase="light"\nprimaryColor="#4C6FFF"\n'

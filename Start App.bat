@@ -40,7 +40,7 @@ if defined OLLAMAAPP start "" "%OLLAMAAPP%"
 
 :run
 echo Starting the app. Keep this window open. Close it to stop the app.
-%PY% -m streamlit run app.py --server.address localhost --server.port %PORT%
+%PY% -m streamlit run app\app.py --server.address localhost --server.port %PORT%
 echo.
 echo The app has stopped.
 pause

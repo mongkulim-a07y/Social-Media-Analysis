@@ -12,7 +12,7 @@ from pathlib import Path
 from common import connect, read_options, write_data
 
 TOOLS = Path(__file__).parent.parent
-sys.path += [str(TOOLS), str(TOOLS.parent)]   # sentiment_words.py and keys.py are in these folders
+sys.path += [str(TOOLS), str(TOOLS.parent / "app")]   # sentiment_words.py and keys.py are in these folders
 from keys import get_key   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
 

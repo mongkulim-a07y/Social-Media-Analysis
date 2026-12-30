@@ -1,7 +1,7 @@
 """Read the API keys from the .env file. NEVER share or upload that file."""
 from pathlib import Path
 
-FOLDER = Path(__file__).parent
+FOLDER = Path(__file__).parent.parent   # the main folder, where .env is
 OLD_FILES = {"GEMINI_API_KEY": "gemini_key.txt", "YOUTUBE_API_KEY": "youtube_key.txt"}
 
 

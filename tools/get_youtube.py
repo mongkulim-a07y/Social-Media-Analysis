@@ -21,7 +21,7 @@ from urllib.parse import unquote
 import requests
 
 ROOT = Path(__file__).parent.parent
-sys.path.append(str(ROOT))   # keys.py is in the app folder
+sys.path.append(str(ROOT / "app"))   # keys.py is in the folder app
 from keys import get_key   # noqa: E402
 
 FOLDER = ROOT / "my_data" / "youtube"

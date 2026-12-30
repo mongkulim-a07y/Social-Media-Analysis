@@ -6,7 +6,7 @@ echo ============================================
 echo   Social Media App - first-time setup
 echo ============================================
 echo.
-if not exist "app.py" goto notunzipped
+if not exist "app\app.py" goto notunzipped
 if not exist "sql\1_DDL.sql" goto notunzipped
 
 rem ---------- 1. Python ----------

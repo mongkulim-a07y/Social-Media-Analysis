@@ -4,7 +4,7 @@ import streamlit as st
 
 from modern import ACCENTS, AMBER, MINT, bars, draw, panel
 
-HOW_TO_FILL = ("There is no YouTube data yet. In PowerShell, inside the app folder, run "
+HOW_TO_FILL = ("There is no YouTube data yet. In PowerShell, inside the main folder, run "
                "`python tools/get_youtube.py ChannelName`, then "
                "`python tools/import_csv.py my_data/youtube --real --replace --save`.")
 

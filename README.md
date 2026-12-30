@@ -70,7 +70,7 @@ The label under each answer shows which AI was used.
 ### Add a Gemini key
 
 1. Get your own key from [Google AI Studio](https://aistudio.google.com/apikey).
-2. Open PowerShell in the app folder and run:
+2. Open PowerShell in the main folder and run:
 
    ```powershell
    notepad .env
@@ -113,18 +113,18 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
    6. `sql/app_user.sql`
 
    `sql/4_DML.sql` is optional too. It changes the sample data, so run it last.
-2. In PowerShell, inside the app folder, run:
+2. In PowerShell, inside the main folder, run:
 
    ```powershell
    python -m pip install -r requirements.txt
-   python -m streamlit run app.py --server.address localhost
+   python -m streamlit run app/app.py --server.address localhost
    ```
 
 3. For the local AI, install [Ollama](https://ollama.com/download) and run `ollama pull qwen2.5-coder:7b`.
 
 ## Import your own data
 
-`tools/import_csv.py` loads users, posts and comments from CSV files. Try it with the example files first. In PowerShell, inside the app folder:
+`tools/import_csv.py` loads users, posts and comments from CSV files. Try it with the example files first. In PowerShell, inside the main folder:
 
 ```powershell
 python tools/import_csv.py tools/example_csv          # only checks, saves nothing
@@ -150,7 +150,7 @@ Imported rows change the totals and the query results. Back up the database firs
 This downloads the newest videos and comments of one public channel. It goes into a second database, `social_media_real`, so the sample data and the report's results do not change.
 
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
-2. **Save the key.** Run `notepad .env` in the app folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
+2. **Save the key.** Run `notepad .env` in the main folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
 3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
 4. **Download and save.** The easy way: double-click `Get YouTube Channel.bat` and paste the channel's name or link. It also offers step 5. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
@@ -178,11 +178,11 @@ This downloads the newest videos and comments of one public channel. It goes int
 
 | File | What it does |
 |---|---|
-| `app.py` | Main program: settings, database, Manage data and AI pages |
-| `modern.py` | Dashboard design and queries |
-| `future.py` | Sentiment page, Feed page and Archive tab |
-| `real.py` | YouTube page |
-| `keys.py` | Reads the API keys from `.env` |
+| `app/app.py` | Main program: settings, database, Manage data and AI pages |
+| `app/modern.py` | Dashboard design and queries |
+| `app/future.py` | Sentiment page, Feed page and Archive tab |
+| `app/real.py` | YouTube page |
+| `app/keys.py` | Reads the API keys from `.env` |
 | `.env.example` | Shows which keys you can add. Copy it to `.env` |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
@@ -227,4 +227,4 @@ ollama rm qwen2.5-coder:7b
 
 ## Passwords
 
-The passwords in `app.py`, `Setup.bat` and the SQL files are for two local accounts that only work on the same computer. Do not use them anywhere else.
+The passwords in `app/app.py`, `Setup.bat` and the SQL files are for two local accounts that only work on the same computer. Do not use them anywhere else.
