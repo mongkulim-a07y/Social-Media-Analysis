@@ -111,7 +111,7 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
    4. `sql/readonly_user.sql`
    5. `sql/app_user.sql`
 
-   `sql/4_DML.sql` is optional too. It changes the sample data, so run it last. `sql/Full_Project.sql` has files 1-4 in one file.
+   `sql/4_DML.sql` is optional too. It changes the sample data, so run it last. `sql/5_Full_Project.sql` has files 1-4 in one file.
 2. In PowerShell, inside the main folder, run:
 
    ```powershell
@@ -191,7 +191,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `sql/3_DQL.sql` | Analysis queries 1-19 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
 | `sql/6_YouTube_Data.sql` | Creates the second database, for real YouTube data |
-| `sql/Full_Project.sql` | Files 1-4 in one file. If you change one of them, change this file too |
+| `sql/5_Full_Project.sql` | Files 1-4 in one file. If you change one of them, change this file too |
 | `tools/import_csv.py` | Loads CSV files into the database |
 | `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
 | `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
