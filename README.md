@@ -190,6 +190,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `sql/4_DML.sql` | Insert, update and delete examples |
 | `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
 | `sql/6_Real_Data.sql` | Creates the second database, for real YouTube data |
+| `sql/merged/` | The same database with file 5 already divided into files 1-3, and `Full_Project.sql` with everything in one file. The app and `Setup.bat` do not use it |
 | `tools/import_csv.py` | Loads CSV files into the database |
 | `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
 | `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
