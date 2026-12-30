@@ -1,6 +1,6 @@
 -- Social Media Data Analysis (MySQL)
 -- YouTube data: a second, empty database for real YouTube videos and comments
--- Run as root, after readonly_user.sql and app_user.sql.
+-- Run as root, after accounts.sql.
 -- It never touches the social_media database, so the report's results stay the same.
 -- Then fill it with tools/get_youtube.py and tools/import_csv.py. See the README.
 -- This file can be run again safely: it keeps the data.

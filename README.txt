@@ -11,6 +11,7 @@ FIRST TIME
   3. Follow the questions on the screen:
        - Type YES to create the database.
          WARNING: this deletes any social_media database you already have.
+         It also makes an empty database for YouTube data. See README.md.
        - Type your MySQL root password.
        - Type Y if you want the AI assistant, or press Enter to skip it.
        - Type C or D to choose the drive for the AI. It needs about 10 GB.

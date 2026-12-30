@@ -1,6 +1,6 @@
 """Word lists that label a comment as positive, negative or neutral.
 
-Used by import_csv.py and sample_data/label_sentiment.py. Simple, offline and easy to explain.
+Used by import_csv.py. Simple, offline and easy to explain.
 """
 import re
 

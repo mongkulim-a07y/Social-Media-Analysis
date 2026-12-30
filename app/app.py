@@ -1,14 +1,15 @@
 import re
 import time
+from html import escape
+import altair as alt
 import mysql.connector
 import pandas as pd
 import requests
 import streamlit as st
 from pathlib import Path
 from keys import get_key
-from future import show_archive, show_feed, show_sentiment
-from modern import apply_style, show_dashboard
-from real import REAL_SCHEMA, show_youtube
+from modern import AMBER, MINT, OLD_DATABASE, apply_style, bars, draw, has_table, panel, show_dashboard
+from real import REAL_SCHEMA, choose_channel, show_youtube
 
 # ---- Settings: change these to match your computer ----
 HOST = "localhost"
@@ -16,12 +17,13 @@ DATABASE = "social_media"
 REAL_DATABASE = "social_media_real"   # real YouTube data, made by sql/6_YouTube_Data.sql
 SAMPLE, REAL = "Sample data", "YouTube (real)"   # the choices in the sidebar
 APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
-READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by sql/readonly_user.sql
+READ_USER, READ_PASSWORD = "viewer", "viewer123"   # both accounts are made by sql/accounts.sql
 MODEL = "qwen2.5-coder:7b"
 BACKUP_MODEL = "qwen2.5-coder:3b"   # smaller and faster, used if MODEL is not installed
 # Optional: put GEMINI_API_KEY=your_key in the file .env to use Gemini first. NEVER share that file.
 GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]   # fast models, tried in this order
 AUTO, GEMINI, OLLAMA = "Automatic", "Gemini (online)", "Ollama (local)"   # the choices on the AI page
+RED, GREY = "#F28B82", "#8E8F9B"   # colours for negative and neutral comments
 
 SCHEMA = """MySQL 8 database.
 users(user_id, username, gender, country, created_at)
@@ -361,6 +363,116 @@ def highs_and_lows(df):
     return "\n".join(lines)
 
 
+def show_sentiment():
+    """The Sentiment page. It works with the sample data and the YouTube data."""
+    real = use_real()
+    st.header("Sentiment")
+    if not has_table(query, "post_sentiment"):
+        st.info(OLD_DATABASE)
+        return
+    # Only the real data has channels. None means all posts, because COALESCE(NULL, p.user_id) is p.user_id
+    channel = choose_channel(query) if real else None
+    t = query("""SELECT COALESCE(SUM(s.sentiment = 'positive'), 0) AS Positive,
+        COALESCE(SUM(s.sentiment = 'negative'), 0) AS Negative,
+        COALESCE(SUM(s.sentiment = 'neutral'), 0) AS Neutral,
+        COUNT(*) - COUNT(s.comment_id) AS unlabelled
+        FROM comments c JOIN posts p ON c.post_id = p.post_id
+        LEFT JOIN comment_sentiment s ON c.comment_id = s.comment_id
+        WHERE p.user_id = COALESCE(%s, p.user_id)""", (channel,))
+    with panel("feelings", "Comments", "How people react to posts"):
+        tiles = "".join(
+            f'<div class="tile"><b style="color:{color}">{int(t[name][0]):,}</b><span>{name}</span></div>'
+            for name, color in (("Positive", MINT), ("Negative", RED), ("Neutral", GREY)))
+        st.markdown(f'<div class="tiles">{tiles}</div>', unsafe_allow_html=True)
+        if int(t["unlabelled"][0]):
+            st.caption(f"{int(t['unlabelled'][0])} newer comments have no label, so they are not counted.")
+
+    left, right = st.columns(2)
+    with left, panel("by_type", "Positive and negative by post type", "Number of comments"):
+        df = query("""SELECT p.post_type, s.sentiment, COUNT(*) AS comments
+            FROM comment_sentiment s JOIN comments c ON s.comment_id = c.comment_id
+            JOIN posts p ON c.post_id = p.post_id
+            WHERE s.sentiment <> 'neutral' AND p.user_id = COALESCE(%s, p.user_id)
+            GROUP BY p.post_type, s.sentiment""", (channel,))
+        draw(alt.Chart(df).mark_bar(cornerRadius=6).encode(
+            x=alt.X("post_type:N", title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("sentiment:N", sort=["positive", "negative"]),
+            y=alt.Y("comments:Q", title=None), tooltip=["post_type", "sentiment", "comments"],
+            color=alt.Color("sentiment:N", title=None, legend=alt.Legend(orient="bottom"),
+                            scale=alt.Scale(domain=["positive", "negative"], range=[MINT, RED]))))
+    with right, panel("reasons", "Why comments are negative", "Number of comments for each reason"):
+        draw(bars(query("""SELECT s.reason, COUNT(*) AS comments
+            FROM comment_sentiment s JOIN comments c ON s.comment_id = c.comment_id
+            JOIN posts p ON c.post_id = p.post_id
+            WHERE s.sentiment = 'negative' AND p.user_id = COALESCE(%s, p.user_id)
+            GROUP BY s.reason ORDER BY comments DESC, s.reason""", (channel,)),
+            "reason", "comments", AMBER))
+
+    with panel("worst", "Most negative posts", "Top 10, with the reasons"):
+        st.dataframe(query("""SELECT ps.post_id, p.post_type, p.content, ps.positive, ps.negative,
+            ps.neutral, ps.negative_percent,
+            (SELECT GROUP_CONCAT(DISTINCT s.reason ORDER BY s.reason SEPARATOR ', ')
+             FROM comments c JOIN comment_sentiment s ON c.comment_id = s.comment_id
+             WHERE c.post_id = ps.post_id AND s.sentiment = 'negative') AS reasons
+            FROM post_sentiment ps JOIN posts p ON ps.post_id = p.post_id
+            WHERE ps.negative > 0 AND p.user_id = COALESCE(%s, p.user_id)
+            ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10""", (channel,)), hide_index=True)
+    st.caption("The labels are made automatically (word lists or Gemini), so some are wrong. "
+               "Read a few comments to check them."
+               if real else "The negative comments are made up for this project, so this page shows "
+                            "the method, not real findings.")
+
+
+def show_archive():
+    """The Archive tab in Manage data. Triggers in MySQL fill these tables."""
+    if not has_table(query, "posts_archive"):
+        st.info(OLD_DATABASE)
+        return
+    st.caption("MySQL triggers copy posts and comments here before they are deleted. Newest first.")
+    st.subheader("Deleted posts")
+    st.dataframe(query("""SELECT a.post_id, COALESCE(u.username, '(deleted user)') AS author, a.content,
+        a.post_type, a.engagement, a.views, a.created_at, a.deleted_at
+        FROM posts_archive a LEFT JOIN users u ON a.user_id = u.user_id
+        ORDER BY a.deleted_at DESC, a.archive_id DESC LIMIT 100"""), hide_index=True)
+    st.subheader("Deleted comments")
+    st.dataframe(query("""SELECT a.comment_id, a.post_id, COALESCE(u.username, '(deleted user)') AS author,
+        a.comment_text, a.created_at, a.deleted_at
+        FROM comments_archive a LEFT JOIN users u ON a.user_id = u.user_id
+        ORDER BY a.deleted_at DESC, a.archive_id DESC LIMIT 100"""), hide_index=True)
+
+
+def show_feed():
+    """The best 10 posts for one user, from the procedure GetFeed."""
+    st.header("Feed")
+    if not len(query("""SELECT 1 FROM information_schema.routines
+                        WHERE routine_schema = DATABASE() AND routine_name = 'GetFeed'""")):
+        st.info(OLD_DATABASE)
+        return
+    uid = int(st.number_input("User ID", 1, value=3, step=1, key="feed_user"))
+    user = query("SELECT username FROM users WHERE user_id = %s", (uid,))
+    if user.empty:
+        st.warning("There is no user with this ID.")
+        return
+    con = connect()
+    try:
+        cur = con.cursor()
+        cur.callproc("GetFeed", (uid, 10))
+        for r in cur.stored_results():
+            df = pd.DataFrame(r.fetchall(), columns=r.column_names)
+    finally:
+        con.close()
+    with panel("feed", f"Top 10 posts for {escape(user['username'][0])}", "Highest score first"):
+        st.dataframe(df, hide_index=True)
+    with st.expander("How is the score calculated?"):
+        st.markdown("""
+- **+10** if the user follows the author
+- **+5** for each hashtag of the post that is one of the user's 3 most-liked hashtags
+- **+ engagement / 5**, so popular posts go up a little
+- **-1** for every 30 days of age, at most 10 (counted from the newest post)
+
+The user's own posts are never shown.""")
+
+
 def manage():
     st.header("Manage data")
     t1, t2, t3, t4, t5 = st.tabs(["Users", "Posts", "Follows", "User stats", "Archive"])
@@ -406,7 +518,7 @@ def manage():
         finally:
             con.close()
     with t5:   # drawn after the Posts tab, so a post deleted just now is already here
-        show_archive(query)
+        show_archive()
 
 
 def assistant():
@@ -497,8 +609,8 @@ st.sidebar.selectbox("Data", [SAMPLE, REAL], key="dataset",
                      on_change=lambda: st.session_state.pop("pending", None))
 try:
     {"Dashboard": lambda: show_dashboard(query), "YouTube": lambda: show_youtube(query, delete_real),
-     "Sentiment": lambda: show_sentiment(query, use_real()),
-     "Feed": lambda: show_feed(query, connect),
+     "Sentiment": show_sentiment,
+     "Feed": show_feed,
      "Manage data": manage, "AI assistant": assistant}[page]()
 except mysql.connector.Error as e:
     if use_real() and e.errno in (1044, 1049):   # the real database does not exist yet

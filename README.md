@@ -38,7 +38,7 @@ Built for the Database Analysis and Design course, class DS-G3. All the data is 
    - Type `C` or `D` to choose the drive for the AI.
 4. Wait for "Setup finished".
 
-If the app's database already works, `Setup.bat` does not change it.
+If the app's database already works, `Setup.bat` does not change it. If only the YouTube database is missing or older, it asks to add it and keeps your data.
 
 ### Already have the database?
 
@@ -108,8 +108,7 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
    1. `sql/1_DDL.sql` (deletes and rebuilds the `social_media` database)
    2. `sql/2_View_Procedure_Function_Trigger.sql`
    3. `sql/3_DQL.sql` (optional: the analysis queries)
-   4. `sql/readonly_user.sql`
-   5. `sql/app_user.sql`
+   4. `sql/accounts.sql`
 
    `sql/4_DML.sql` is optional too. It changes the sample data, so run it last. `sql/5_Full_Project.sql` has files 1-4 in one file.
 2. In PowerShell, inside the main folder, run:
@@ -150,7 +149,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
 2. **Save the key.** Run `notepad .env` in the main folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
-3. **Make the database.** In MySQL Workbench, run `sql/6_YouTube_Data.sql` as root.
+3. **Make the database.** `Setup.bat` does this. If you skipped it, run `Setup.bat` again, or run `sql/6_YouTube_Data.sql` in MySQL Workbench as root.
 4. **Download and save.** The easy way: in the app, choose **YouTube (real)** in the **Data** list, open **Get a YouTube channel or video**, paste the channel's name or link, or a link to one video, and click **Download**. It also offers step 5. `Get YouTube Channel.bat` does the same without the app. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
    ```powershell
@@ -181,9 +180,8 @@ This downloads the newest videos and comments of one public channel. It goes int
 
 | File | What it does |
 |---|---|
-| `app/app.py` | Main program: settings, database, Manage data and AI pages |
+| `app/app.py` | Main program: settings, database, and the Sentiment, Feed, Manage data and AI pages |
 | `app/modern.py` | Dashboard design and queries |
-| `app/future.py` | Sentiment page, Feed page and Archive tab |
 | `app/real.py` | YouTube page |
 | `app/keys.py` | Reads the API keys from `.env` |
 | `.env.example` | Shows which keys you can add. Copy it to `.env` |
@@ -198,9 +196,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
 | `tools/sentiment_words.py` | Word lists for simple sentiment labels |
 | `tools/example_csv/` | Example files for the import |
-| `tools/sample_data/` | Scripts that made part of the sample data. They only show how it was made and cannot run any more |
-| `sql/readonly_user.sql` | Creates the read-only account |
-| `sql/app_user.sql` | Creates the account that can change data |
+| `sql/accounts.sql` | Creates the 2 accounts: one can only read, one can change data |
 | `Setup.bat` | Sets everything up the first time |
 | `Start App.bat` | Opens the app |
 | `Get YouTube Channel.bat` | Downloads a YouTube channel and saves it in the database |
@@ -216,6 +212,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | Database error | Open **Services** in Windows and start **MySQL80** |
 | AI cannot connect | Open **Ollama** from the Start menu |
 | "The app is not set up yet" | Run `Setup.bat` again |
+| Setup cannot find MySQL | Paste the folder that has `mysql.exe`, for example `D:\MySQL\MySQL Server 8.0\bin`. XAMPP uses MariaDB, so it does not work: install MySQL Server 8 |
 | Gemini is not used | Check the line `GEMINI_API_KEY=` in the file `.env`, and read the reason under the answer |
 | Colours look wrong the first time | Close the app and start it again |
 | Ollama is too slow | Use Gemini, or switch to the smaller model (below) |

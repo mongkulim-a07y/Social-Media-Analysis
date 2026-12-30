@@ -8,6 +8,8 @@ echo ============================================
 echo.
 if not exist "app\app.py" goto notunzipped
 if not exist "sql\1_DDL.sql" goto notunzipped
+if not exist "sql\accounts.sql" goto notunzipped
+if not exist "sql\6_YouTube_Data.sql" goto notunzipped
 
 rem ---------- 1. Python ----------
 echo [1/4] Checking Python...
@@ -37,19 +39,54 @@ echo       OK
 rem ---------- 3. Database ----------
 echo.
 echo [3/4] Checking the database...
-set "MYSQL="
-for /d %%D in ("%ProgramFiles%\MySQL\MySQL Server *") do if exist "%%D\bin\mysql.exe" set "MYSQL=%%D\bin\mysql.exe"
+call :findmysql
 if defined MYSQL goto havemysql
-echo MySQL Server was not found. The download page will open.
-echo Install MySQL Server 8, remember the root password you choose,
-echo then run Setup.bat again.
+if not defined WRONGSQL goto askmysql
+echo Found %WRONGSQL%
+echo This is MariaDB (used by XAMPP) or an old MySQL. The app needs MySQL Server 8 or newer.
+echo If XAMPP is running, stop its MySQL first, because both use port 3306.
+:askmysql
+echo.
+echo MySQL Server 8 was not found in the usual places.
+echo If you have it, paste the folder that has mysql.exe in it.
+echo Example: D:\MySQL\MySQL Server 8.0\bin
+set "SQLDIR="
+set /p "SQLDIR=MySQL folder, or press Enter if you do not have it: "
+if not defined SQLDIR goto getmysql
+set "SQLDIR=%SQLDIR:"=%"
+if not defined SQLDIR goto getmysql
+call :trymysql "%SQLDIR%\mysql.exe"
+call :trymysql "%SQLDIR%\bin\mysql.exe"
+if defined MYSQL goto havemysql
+echo MySQL 8 was not found in that folder. Try again.
+goto askmysql
+:getmysql
+echo The download page will open. Install MySQL Server 8, remember the root
+echo password you choose, then run Setup.bat again.
 start "" "https://dev.mysql.com/downloads/installer/"
 goto failed
 :havemysql
+netstat -ano | "%SystemRoot%\System32\findstr.exe" /r /c:":3306 .*LISTENING" >nul
+if errorlevel 1 goto notrunning
+call :checkdb
+if not errorlevel 1 goto dbok
+rem Check again before offering to rebuild, because one failed login does not mean the database is bad.
+ping -n 4 127.0.0.1 >nul
 call :checkdb
 if errorlevel 1 goto builddb
+:dbok
 echo       OK, already set up. Your data was not changed.
-goto ai
+call :checkyoutube
+if not errorlevel 1 goto ai
+echo.
+echo The YouTube database is missing or older. It is used for real YouTube data.
+echo Adding it does not delete anything. You need your MySQL root password.
+set "ANSWER="
+set /p "ANSWER=Add it? Type Y for yes, or press Enter to skip: "
+if /i not "%ANSWER%"=="Y" goto ai
+set "ALLSQL=%TEMP%\social_media_setup_%RANDOM%.sql"
+type "sql\6_YouTube_Data.sql" > "%ALLSQL%"
+goto askroot
 
 :builddb
 echo.
@@ -64,9 +101,10 @@ type "sql\1_DDL.sql" > "%ALLSQL%"
 echo.>> "%ALLSQL%"
 type "sql\2_View_Procedure_Function_Trigger.sql" >> "%ALLSQL%"
 echo.>> "%ALLSQL%"
-type "sql\readonly_user.sql" >> "%ALLSQL%"
+type "sql\accounts.sql" >> "%ALLSQL%"
 echo.>> "%ALLSQL%"
-type "sql\app_user.sql" >> "%ALLSQL%"
+rem The YouTube database keeps its data. It needs the 2 accounts, so it is last.
+type "sql\6_YouTube_Data.sql" >> "%ALLSQL%"
 :askroot
 echo.
 echo Type your MySQL root password and press Enter. Nothing shows while you type.
@@ -83,6 +121,8 @@ goto failed
 :dbbuilt
 del "%ALLSQL%"
 call :checkdb
+if errorlevel 1 goto loginfailed
+call :checkyoutube
 if errorlevel 1 goto loginfailed
 echo       OK
 goto ai
@@ -197,6 +237,11 @@ goto failed
 :pipfailed
 echo The Python packages could not be installed. Check your internet and try again.
 goto failed
+:notrunning
+echo MySQL is installed, but it is not running on port 3306.
+echo Open Services in Windows, start MySQL80 (the name can be different), then run Setup.bat again.
+echo Nothing was changed.
+goto failed
 :dbskipped
 echo Nothing was changed. The app cannot work until the database is created.
 goto failed
@@ -229,6 +274,38 @@ if defined PY exit /b 0
 if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 exit /b 0
 
+:findmysql
+set "MYSQL="
+set "WRONGSQL="
+rem 1. The MySQL service knows its own folder, on any drive
+for /f "delims=" %%P in ('powershell -NoProfile -Command "Get-CimInstance Win32_Service | Where-Object { $_.PathName -match 'mysqld|mariadbd' } | Sort-Object State | ForEach-Object { if ($_.PathName -match '([A-Za-z]:\\.*?)\\(mysqld|mariadbd)[^\\]*\.exe') { $Matches[1] } }" 2^>nul') do call :trymysql "%%P\mysql.exe"
+rem 2. The usual folders
+set "PF86=%ProgramFiles(x86)%"
+for /d %%D in ("%ProgramFiles%\MySQL\MySQL Server *" "%PF86%\MySQL\MySQL Server *" "C:\MySQL*" "D:\MySQL*" "D:\MySQL\MySQL Server *" "D:\Program Files\MySQL\MySQL Server *") do call :trymysql "%%~D\bin\mysql.exe"
+rem 3. PATH
+for %%F in (mysql.exe) do if not "%%~$PATH:F"=="" call :trymysql "%%~$PATH:F"
+if defined MYSQL exit /b 0
+rem 4. MySQL runs in another way, such as Docker: use the mysql.exe that comes with Workbench
+if not defined WRONGSQL call :trymysql "C:\xampp\mysql\bin\mysql.exe"
+if defined MYSQL exit /b 0
+if defined WRONGSQL exit /b 0
+netstat -ano | "%SystemRoot%\System32\findstr.exe" /r /c:":3306 .*LISTENING" >nul
+if errorlevel 1 exit /b 0
+for /d %%D in ("%ProgramFiles%\MySQL\MySQL Workbench *") do call :trymysql "%%~D\mysql.exe"
+exit /b 0
+
+:trymysql
+rem Use this mysql.exe if it is version 8 or 9. MariaDB and old versions go to WRONGSQL.
+if defined MYSQL exit /b 0
+if not exist "%~1" exit /b 0
+"%~1" --version 2>nul | "%SystemRoot%\System32\findstr.exe" /c:"Ver 8." /c:"Ver 9." >nul
+if errorlevel 1 goto wrongmysql
+set "MYSQL=%~1"
+exit /b 0
+:wrongmysql
+set "WRONGSQL=%~1"
+exit /b 0
+
 :findollama
 set "OLLAMA="
 for %%F in (ollama.exe) do if not "%%~$PATH:F"=="" set "OLLAMA=%%~$PATH:F"
@@ -256,3 +333,14 @@ exit /b 0
 :checkbad
 set "MYSQL_PWD="
 exit /b 1
+
+:checkyoutube
+rem The newest table is video_lengths, so an older YouTube database fails this check.
+set "MYSQL_PWD=viewer123"
+"%MYSQL%" -h localhost -u viewer social_media_real -e "SELECT COUNT(*) FROM video_lengths;" >nul 2>nul
+if errorlevel 1 goto checkbad
+set "MYSQL_PWD=ChooseNewPassword1!"
+"%MYSQL%" -h localhost -u social_app social_media_real -e "SELECT COUNT(*) FROM users;" >nul 2>nul
+if errorlevel 1 goto checkbad
+set "MYSQL_PWD="
+exit /b 0
