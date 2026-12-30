@@ -1,7 +1,7 @@
 """Make about 150 negative comments, because the sample comments in file 1 are never negative.
 
 We choose the posts and write the comments ourselves, so this data only SHOWS THE METHOD.
-Run on a fresh database (files 1 and 2 only):  python tools/make_negative_comments.py --port 3306
+Run on a fresh database (files 1 and 2 only):  python tools/sample_data/make_negative_comments.py --port 3306
 """
 import random
 from datetime import datetime, timedelta

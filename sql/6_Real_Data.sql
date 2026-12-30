@@ -1,0 +1,169 @@
+-- Social Media Data Analysis (MySQL)
+-- Real data: a second, empty database for real YouTube data
+-- Run as root, after readonly_user.sql and app_user.sql.
+-- It never touches the social_media database, so the report's results stay the same.
+-- Then fill it with tools/get_youtube.py and tools/import_csv.py. See the README.
+-- This file can be run again safely: it keeps the data.
+
+CREATE DATABASE IF NOT EXISTS social_media_real;
+USE social_media_real;
+
+-- ========== TABLES: the same 8 tables as 1_DDL.sql ==========
+-- users = the channel and the commenters, posts = videos.
+-- likes, shares and follows stay empty, because YouTube does not say who liked a video.
+CREATE TABLE IF NOT EXISTS users (
+    user_id    INT AUTO_INCREMENT,
+    username   VARCHAR(50) NOT NULL,
+    gender     ENUM('Male', 'Female', 'Other'),
+    country    VARCHAR(50),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    UNIQUE (username)
+);
+
+CREATE TABLE IF NOT EXISTS hashtags (
+    hashtag_id INT AUTO_INCREMENT,
+    tag_name   VARCHAR(50) NOT NULL,
+    PRIMARY KEY (hashtag_id),
+    UNIQUE (tag_name)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+    post_id    INT AUTO_INCREMENT,
+    user_id    INT NOT NULL,
+    content    TEXT NOT NULL,
+    post_type  ENUM('text', 'photo', 'video') NOT NULL DEFAULT 'text',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (post_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id   INT AUTO_INCREMENT,
+    post_id      INT NOT NULL,
+    user_id      INT NOT NULL,
+    comment_text TEXT NOT NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (comment_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS likes (
+    user_id    INT,
+    post_id    INT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, post_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS follows (
+    follower_id INT,
+    followee_id INT,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (follower_id, followee_id),
+    FOREIGN KEY (follower_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (followee_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS post_hashtags (
+    post_id    INT,
+    hashtag_id INT,
+    PRIMARY KEY (post_id, hashtag_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE,
+    FOREIGN KEY (hashtag_id) REFERENCES hashtags(hashtag_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS shares (
+    share_id   INT AUTO_INCREMENT,
+    user_id    INT NOT NULL,
+    post_id    INT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (share_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
+-- The same table as in 5_Future_Work.sql
+CREATE TABLE IF NOT EXISTS comment_sentiment (
+    comment_id INT,
+    sentiment  ENUM('positive', 'negative', 'neutral') NOT NULL,
+    reason     VARCHAR(100),
+    PRIMARY KEY (comment_id),
+    FOREIGN KEY (comment_id) REFERENCES comments(comment_id) ON DELETE CASCADE
+);
+
+-- New: the totals that YouTube shows for each video (one-to-one with posts)
+-- NULL means the channel hides this number
+CREATE TABLE IF NOT EXISTS post_totals (
+    post_id    INT,
+    views      BIGINT,
+    likes      BIGINT,
+    comments   BIGINT,
+    fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (post_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
+-- ========== VIEWS: the same as files 2 and 5 ==========
+DROP VIEW IF EXISTS interactions;
+CREATE VIEW interactions AS
+SELECT 'like' AS interaction_type, user_id, post_id, created_at FROM likes
+UNION ALL
+SELECT 'comment', user_id, post_id, created_at FROM comments
+UNION ALL
+SELECT 'share', user_id, post_id, created_at FROM shares;
+
+DROP VIEW IF EXISTS user_summary;
+CREATE VIEW user_summary AS
+SELECT u.user_id,
+       u.username,
+       u.country,
+       (SELECT COUNT(*) FROM posts p
+         WHERE p.user_id = u.user_id) AS total_posts,
+       (SELECT COUNT(*) FROM follows f
+         WHERE f.followee_id = u.user_id) AS followers,
+       (SELECT COUNT(*) FROM interactions i
+         JOIN posts p ON i.post_id = p.post_id
+         WHERE p.user_id = u.user_id) AS engagement_received
+FROM users u;
+
+DROP VIEW IF EXISTS post_sentiment;
+CREATE VIEW post_sentiment AS
+SELECT c.post_id,
+       SUM(s.sentiment = 'positive') AS positive,
+       SUM(s.sentiment = 'negative') AS negative,
+       SUM(s.sentiment = 'neutral')  AS neutral,
+       ROUND(100 * SUM(s.sentiment = 'negative') / COUNT(*), 1) AS negative_percent
+FROM comments c
+JOIN comment_sentiment s ON c.comment_id = s.comment_id
+GROUP BY c.post_id;
+
+-- ========== FUNCTIONS: the same names, but they read the YouTube totals ==========
+DROP FUNCTION IF EXISTS GetViews;
+DROP FUNCTION IF EXISTS GetEngagement;
+
+DELIMITER //
+CREATE FUNCTION GetViews(p_post_id INT)
+RETURNS BIGINT
+DETERMINISTIC
+BEGIN
+    RETURN (SELECT views FROM post_totals WHERE post_id = p_post_id);
+END //
+
+-- Engagement = likes + comments. YouTube does not give the number of shares.
+CREATE FUNCTION GetEngagement(p_post_id INT)
+RETURNS BIGINT
+DETERMINISTIC
+BEGIN
+    RETURN (SELECT likes + COALESCE(comments, 0) FROM post_totals WHERE post_id = p_post_id);
+END //
+DELIMITER ;
+
+-- ========== PERMISSIONS: the same 2 accounts as the sample database ==========
+GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
+
+-- Check: 10 tables and 3 views
+SHOW FULL TABLES;

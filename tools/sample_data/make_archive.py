@@ -1,7 +1,7 @@
 """Make 20 sample deleted posts and their comments for the archive tables.
 
 They go straight into the archive with high IDs, so no real post is deleted.
-Run on a fresh database (files 1 and 2 only):  python tools/make_archive.py --port 3306
+Run on a fresh database (files 1 and 2 only):  python tools/sample_data/make_archive.py --port 3306
 """
 import random
 from datetime import datetime, timedelta

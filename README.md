@@ -135,7 +135,37 @@ Imported rows change the totals and the query results. Back up the database firs
 - Your own posts, using the "download your information" option of the site.
 - The official API, for a Facebook page that you manage.
 
+- YouTube, with its official API (see below).
+
 **Do not scrape** social media sites. It usually breaks their terms of use. Replace real names with names such as `user_1`, and do not upload private data.
+
+## Use real YouTube data
+
+This downloads the newest videos and comments of one public channel. It goes into a second database, `social_media_real`, so the sample data and the report's results do not change.
+
+1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
+2. **Save the key.** Run `notepad youtube_key.txt` in the app folder, paste only the key, and save. Git does not upload this file. Never share it.
+3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
+4. **Download and save.** Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
+
+   ```powershell
+   python tools/get_youtube.py ChannelName
+   python tools/import_csv.py my_data/youtube --real --replace --save
+   ```
+
+5. **Label the comments with Gemini** (best for Khmer or mixed comments). It needs `gemini_key.txt`, and sends the comment texts to Google without usernames:
+
+   ```powershell
+   python tools/label_gemini.py
+   ```
+
+   If it stops because of the free limit, run it again later and it continues. Run it again after every import too: finished labels are kept, so it is fast.
+6. In the app, choose **YouTube (real)** in the **Data** list in the sidebar.
+
+- Commenters get made-up names such as `yt_3fa91c02be`. Comment texts are kept, so do not share the files or show private details.
+- YouTube's rules do not let you keep API data longer than 30 days without updating it. Run step 4 again to replace it, or delete it with `DROP DATABASE social_media_real;` and delete the folder `my_data/youtube`.
+- Without step 5, the labels come from the English word lists in `tools/sentiment_words.py`, so comments in other languages are mostly labelled neutral.
+- Gemini chooses the reason from the list `REASONS` in `tools/label_gemini.py`. Change it to suit your channel, delete `my_data/youtube/labels.csv`, and run step 5 again.
 
 ## Files
 
@@ -144,12 +174,19 @@ Imported rows change the totals and the query results. Back up the database firs
 | `app.py` | Main program: settings, database, Manage data and AI pages |
 | `modern.py` | Dashboard design and queries |
 | `future.py` | Sentiment page, Feed page and Archive tab |
+| `real.py` | YouTube page |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
 | `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
-| `tools/` | Scripts that made the sample data in file 5, and `import_csv.py`. The app does not need them |
+| `sql/6_Real_Data.sql` | Creates the second database, for real YouTube data |
+| `tools/import_csv.py` | Loads CSV files into the database |
+| `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
+| `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
+| `tools/sentiment_words.py` | Word lists for simple sentiment labels |
+| `tools/example_csv/` | Example files for the import |
+| `tools/sample_data/` | Scripts that made the sample data in file 5. You do not need to run them |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |
 | `Setup.bat` | Sets everything up the first time |
@@ -157,6 +194,7 @@ Imported rows change the totals and the query results. Back up the database firs
 | `requirements.txt` | Python packages |
 | `docs/Web_App_Build_Guide.docx` | How the app was built |
 | `docs/FUTURE_WORK_RESULTS.md` | The future work queries and their results |
+| `docs/PLAN_Future_Work.md` | The plan for the future work |
 
 ## Fix a problem
 

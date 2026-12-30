@@ -10,7 +10,7 @@ from modern import AMBER, MINT, NEED_FILE_5, bars, draw, has_table, panel
 RED, GREY = "#F28B82", "#8E8F9B"
 
 
-def show_sentiment(query):
+def show_sentiment(query, real=False):
     st.header("Sentiment")
     if not has_table(query, "post_sentiment"):
         st.info(NEED_FILE_5)
@@ -52,8 +52,10 @@ def show_sentiment(query):
              WHERE c.post_id = ps.post_id AND s.sentiment = 'negative') AS reasons
             FROM post_sentiment ps JOIN posts p ON ps.post_id = p.post_id WHERE ps.negative > 0
             ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10"""), hide_index=True)
-    st.caption("The negative comments are made up for this project, so this page shows the method, "
-               "not real findings.")
+    st.caption("The labels are made automatically (word lists or Gemini), so some are wrong. "
+               "Read a few comments to check them."
+               if real else "The negative comments are made up for this project, so this page shows "
+                            "the method, not real findings.")
 
 
 def show_archive(query):

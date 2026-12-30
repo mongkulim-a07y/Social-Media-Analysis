@@ -1,48 +1,25 @@
 """Label every comment as positive, negative or neutral, and give the reason for negative ones.
 
-Run on a fresh database (files 1, 2 and 5):  python tools/label_sentiment.py --port 3306
-The normal way uses the word lists below. It is simple, works offline and is easy to explain.
+Run on a fresh database (files 1, 2 and 5):  python tools/sample_data/label_sentiment.py --port 3306
+The normal way uses the word lists in tools/sentiment_words.py. It is simple, works offline and is easy to explain.
 Add --gemini to let Gemini choose the labels. This sends the comment texts to Google and
 needs gemini_key.txt. If Gemini fails, the word lists are used.
 """
 import json
-import re
+import sys
 from pathlib import Path
 
 from common import connect, read_options, write_data
 
-# Negative words, grouped by reason
-NEGATIVE = {
-    "price": ["expensive", "overpriced", "not worth"],
-    "slow service": ["slow", "waited"],
-    "rude people": ["rude"],
-    "too crowded": ["crowded"],
-    "misleading": ["misleading", "nothing like", "fake"],
-    "poor quality": ["bad quality", "ripped", "faded", "broken", "dirty", "cold", "salty",
-                     "tasteless", "disappointed"],
-}
-POSITIVE = ["amazing", "great", "nice", "love", "beautiful", "wow", "respect", "congratulations",
-            "well done", "good", "keep going", "thanks", "made my day", "want to try",
-            "need to try", "count me in"]
-
-
-def has_word(text, words):
-    """True if the text has one of the words. \\b means whole words only."""
-    return any(re.search(rf"\b{re.escape(word)}\b", text.lower()) for word in words)
-
-
-def label_with_words(text):
-    """Returns (sentiment, reason). Negative words are checked first."""
-    for reason, words in NEGATIVE.items():
-        if has_word(text, words):
-            return "negative", reason
-    return ("positive" if has_word(text, POSITIVE) else "neutral"), None
+TOOLS = Path(__file__).parent.parent
+sys.path.append(str(TOOLS))   # sentiment_words.py is one folder up
+from sentiment_words import label_with_words   # noqa: E402
 
 
 def label_with_gemini(texts):
     """Ask Gemini to label all the different texts at once. Returns {text: (sentiment, reason)}."""
     import requests
-    key = (Path(__file__).parent.parent / "gemini_key.txt").read_text(encoding="utf-8-sig").strip()
+    key = (TOOLS.parent / "gemini_key.txt").read_text(encoding="utf-8-sig").strip()
     prompt = ("Label each social media comment. Reply with a JSON list in the same order. Each item: "
               '{"sentiment": "positive", "negative" or "neutral", "reason": 1-3 words, such as '
               '"price", "slow service" or "great photo", or null if there is no clear reason}.\n'

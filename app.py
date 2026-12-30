@@ -7,10 +7,13 @@ import streamlit as st
 from pathlib import Path
 from future import show_archive, show_feed, show_sentiment
 from modern import apply_style, show_dashboard
+from real import REAL_SCHEMA, show_youtube
 
 # ---- Settings: change these to match your computer ----
 HOST = "localhost"
 DATABASE = "social_media"
+REAL_DATABASE = "social_media_real"   # real YouTube data, made by sql/6_Real_Data.sql
+SAMPLE, REAL = "Sample data", "YouTube (real)"   # the choices in the sidebar
 APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
 READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by sql/readonly_user.sql
 MODEL = "qwen2.5-coder:7b"
@@ -101,10 +104,20 @@ AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.user_id = u.user_id AND l.post_id 
 ORDER BY u.user_id LIMIT 3"""
 
 
+def use_real():
+    """True when the real YouTube data is chosen in the sidebar."""
+    return st.session_state.get("dataset") == REAL
+
+
+def schema():
+    """What the AI must know about the chosen database."""
+    return SCHEMA + REAL_SCHEMA if use_real() else SCHEMA
+
+
 def connect(readonly=True):
     user, password = (READ_USER, READ_PASSWORD) if readonly else (APP_USER, APP_PASSWORD)
-    return mysql.connector.connect(host=HOST, database=DATABASE, user=user,
-                                   password=password, autocommit=True)
+    return mysql.connector.connect(host=HOST, database=REAL_DATABASE if use_real() else DATABASE,
+                                   user=user, password=password, autocommit=True)
 
 
 def query(sql, params=None):
@@ -406,7 +419,7 @@ def assistant():
         st.session_state.ai_seconds = 0
         try:
             if asking:
-                rules = SCHEMA + "\nReply with ONE SELECT statement only, no explanation."
+                rules = schema() + "\nReply with ONE SELECT statement only, no explanation."
                 sql = ask_ai(rules, text)
                 for attempt in range(2):
                     st.code(sql, language="sql")
@@ -432,10 +445,10 @@ def assistant():
                         st.text(facts)
                 st.caption(ai_label())
             else:
-                sql = ask_ai(SCHEMA + CHANGE_RULES, text)
+                sql = ask_ai(schema() + CHANGE_RULES, text)
                 problem = check(sql) if allowed(sql) else None
                 if problem:   # let the AI correct itself once
-                    sql = ask_ai(SCHEMA + CHANGE_RULES, f"{text}\nThis SQL failed:\n{sql}\n"
+                    sql = ask_ai(schema() + CHANGE_RULES, f"{text}\nThis SQL failed:\n{sql}\n"
                                  f"MySQL error: {problem}\nWrite the corrected statement.")
                     problem = check(sql) if allowed(sql) else None
                 if problem:
@@ -469,14 +482,24 @@ if not theme.exists():   # created once; restart the app to apply it
                      'backgroundColor="#F6F7FB"\nsecondaryBackgroundColor="#FFFFFF"\n'
                      'textColor="#1F2440"\n')
 
-for name in ("ai_choice", "gemini_model", "ollama_model"):   # remember the AI when changing page
+for name in ("dataset", "ai_choice", "gemini_model", "ollama_model"):   # remember these when changing page
     if name in st.session_state:
         st.session_state[name] = st.session_state[name]
 
-page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Sentiment", "Feed", "Manage data", "AI assistant"])
+# Real data has no single likes, shares or follows, so it has its own first page and fewer pages
+pages = (["YouTube", "Sentiment", "AI assistant"] if use_real() else
+         ["Dashboard", "Sentiment", "Feed", "Manage data", "AI assistant"])
+page = st.sidebar.radio("Social Media Analysis", pages)
+# Forget a suggested change when the data is switched, so it cannot run on the wrong database
+st.sidebar.selectbox("Data", [SAMPLE, REAL], key="dataset",
+                     on_change=lambda: st.session_state.pop("pending", None))
 try:
-    {"Dashboard": lambda: show_dashboard(query), "Sentiment": lambda: show_sentiment(query),
+    {"Dashboard": lambda: show_dashboard(query), "YouTube": lambda: show_youtube(query),
+     "Sentiment": lambda: show_sentiment(query, use_real()),
      "Feed": lambda: show_feed(query, connect),
      "Manage data": manage, "AI assistant": assistant}[page]()
 except mysql.connector.Error as e:
-    st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")
+    if use_real() and e.errno in (1044, 1049):   # the real database does not exist yet
+        st.info("Run sql/6_Real_Data.sql in MySQL Workbench (as root) to turn on the real data.")
+    else:
+        st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")

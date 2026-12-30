@@ -9,8 +9,11 @@ The folder can have these files (UTF-8). Any of them can be left out:
     users.csv     username, gender, country, created_at
     posts.csv     post_ref, username, content, post_type, created_at
     comments.csv  post_ref, username, comment_text, created_at
+    totals.csv    post_ref, views, likes, comments   (only with --real)
 post_ref is any name for a post inside your files. It tells which post a comment belongs to.
 Dates look like 2026-11-01 09:00:00 or 2026-11-01.
+--real uses the database social_media_real (from sql/6_Real_Data.sql) instead of social_media.
+--real --replace deletes the old real data first, so only the new files are left.
 Bad rows are skipped, and the script says why. Rows that are already saved are not added twice.
 """
 import argparse
@@ -21,12 +24,13 @@ from pathlib import Path
 
 import mysql.connector
 
-from label_sentiment import label_with_words
+from sentiment_words import label_with_words
 
 COLUMNS = {
     "users": ["username", "gender", "country", "created_at"],
     "posts": ["post_ref", "username", "content", "post_type", "created_at"],
     "comments": ["post_ref", "username", "comment_text", "created_at"],
+    "totals": ["post_ref", "views", "likes", "comments"],
 }
 
 
@@ -137,27 +141,48 @@ def add_comment(cur, row, posts):
     return True
 
 
+def add_totals(cur, row, posts):
+    ref = need(row, "post_ref")
+    if ref not in posts:
+        raise BadRow(f"there is no saved post with post_ref '{ref}'")
+    numbers = [row[c] or None for c in ("views", "likes", "comments")]   # empty = hidden
+    if any(n is not None and not n.isdecimal() for n in numbers):
+        raise BadRow("views, likes and comments must be whole numbers or empty")
+    cur.execute("""INSERT INTO post_totals (post_id, views, likes, comments) VALUES (%s, %s, %s, %s)
+                   ON DUPLICATE KEY UPDATE views = VALUES(views), likes = VALUES(likes),
+                   comments = VALUES(comments), fetched_at = NOW()""", (posts[ref][0], *numbers))
+    return cur.rowcount == 1   # 1 = new row, 2 = old row updated
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load CSV files into the social_media database.")
     parser.add_argument("folder", type=Path, help="folder with users.csv, posts.csv and comments.csv")
     parser.add_argument("--save", action="store_true", help="save the good rows (without it: only check)")
+    parser.add_argument("--real", action="store_true", help="use the database social_media_real")
+    parser.add_argument("--replace", action="store_true", help="with --real: delete the old real data first")
     parser.add_argument("--port", type=int, default=3306, help="MySQL port")
     options = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
+    if options.replace and not options.real:
+        sys.exit("--replace only works with --real, so the sample data is never deleted.")
     if not options.folder.is_dir():
         sys.exit(f"There is no folder named {options.folder}")
-    files = {name: read_rows(options.folder, name) for name in COLUMNS}   # users first, comments last
+    files = {name: read_rows(options.folder, name) for name in COLUMNS
+             if options.real or name != "totals"}
 
-    con = mysql.connector.connect(host="127.0.0.1", port=options.port, database="social_media",
-                                  user="social_app", password="ChooseNewPassword1!")
+    con = mysql.connector.connect(host="127.0.0.1", port=options.port, user="social_app", password="ChooseNewPassword1!",
+                                  database="social_media_real" if options.real else "social_media")
     posts = {}   # post_ref -> (post_id, time of the post)
     try:
         cur = con.cursor()
-        for name, add in (("users", add_user), ("posts", add_post), ("comments", add_comment)):
+        if options.replace:
+            cur.execute("DELETE FROM users")   # ON DELETE CASCADE also deletes everything else
+        steps = {"users": add_user, "posts": add_post, "comments": add_comment, "totals": add_totals}
+        for name in files:
             added = old = skipped = 0
             for line, row in files[name]:
                 try:
-                    if add(cur, row, posts):
+                    if steps[name](cur, row, posts):
                         added += 1
                     else:
                         old += 1

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import mysql.connector
 
-SQL_FILE = Path(__file__).parent.parent / "sql" / "5_Future_Work.sql"
+SQL_FILE = Path(__file__).parent.parent.parent / "sql" / "5_Future_Work.sql"
 
 
 def read_options():

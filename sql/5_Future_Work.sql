@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS post_views (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
--- Sample views, made by tools/make_views.py with a fixed random seed.
+-- Sample views, made by tools/sample_data/make_views.py with a fixed random seed.
 -- Every like, comment and share has an earlier view by the same user.
 -- INSERT IGNORE skips rows that already exist, and rows whose user or post was deleted.
 -- BEGIN DATA post_views
@@ -11602,7 +11602,7 @@ ORDER BY total_views DESC;
 -- ============================================================
 
 -- The comments in file 1 are never negative, so we add negative comments to 25 posts
--- (made by tools/make_negative_comments.py). We chose the posts ourselves,
+-- (made by tools/sample_data/make_negative_comments.py). We chose the posts ourselves,
 -- so the results below show the method. They are not real findings.
 -- NOTE: this adds comments, so queries 2, 5 and 10 change after this file.
 -- NOTE: queries 12-14 above also change the second time you run this file,
@@ -11918,7 +11918,7 @@ CREATE TABLE IF NOT EXISTS comment_sentiment (
     FOREIGN KEY (comment_id) REFERENCES comments(comment_id) ON DELETE CASCADE
 );
 
--- Labels made by tools/label_sentiment.py, which looks for positive and negative words
+-- Labels made by tools/sample_data/label_sentiment.py, which looks for positive and negative words
 -- BEGIN DATA comment_sentiment
 INSERT IGNORE INTO comment_sentiment (comment_id, sentiment, reason) VALUES
 (1, 'neutral', NULL),
@@ -13211,7 +13211,7 @@ CREATE TABLE IF NOT EXISTS comments_archive (
     PRIMARY KEY (archive_id)
 );
 
--- Sample deleted posts and comments, made by tools/make_archive.py.
+-- Sample deleted posts and comments, made by tools/sample_data/make_archive.py.
 -- They were never in the posts table, so no real post is deleted.
 -- BEGIN DATA posts_archive
 INSERT IGNORE INTO posts_archive (archive_id, post_id, user_id, content, post_type, created_at, engagement, views, deleted_at) VALUES

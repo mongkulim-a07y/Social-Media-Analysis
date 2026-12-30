@@ -1,6 +1,6 @@
 """Make the sample rows of post_views. The fixed seed gives the same rows every time.
 
-Run on a fresh database (files 1 and 2 only):  python tools/make_views.py --port 3306
+Run on a fresh database (files 1 and 2 only):  python tools/sample_data/make_views.py --port 3306
 """
 import random
 from datetime import datetime, timedelta

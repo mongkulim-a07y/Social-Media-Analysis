@@ -1,5 +1,6 @@
 # Secret: your Gemini API key. NEVER upload this.
 gemini_key*
+youtube_key*
 *.key
 .env
 .streamlit/secrets.toml
