@@ -116,6 +116,27 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 
 3. For the local AI, install [Ollama](https://ollama.com/download) and run `ollama pull qwen2.5-coder:7b`.
 
+## Import your own data
+
+`tools/import_csv.py` loads users, posts and comments from CSV files. Try it with the example files first. In PowerShell, inside the app folder:
+
+```powershell
+python tools/import_csv.py tools/example_csv          # only checks, saves nothing
+python tools/import_csv.py tools/example_csv --save   # saves the good rows
+```
+
+The example files have some bad rows on purpose, so you can see how they are skipped. To use other data, make a folder named `my_data` with the same 3 files and column names, then use `my_data` in place of `tools/example_csv`. Git does not upload that folder.
+
+Imported rows change the totals and the query results. Back up the database first in MySQL Workbench (**Server > Data Export**).
+
+**Where to get data**
+
+- A public dataset, for example from [Kaggle](https://www.kaggle.com/datasets). Read its licence, and rename the columns to match.
+- Your own posts, using the "download your information" option of the site.
+- The official API, for a Facebook page that you manage.
+
+**Do not scrape** social media sites. It usually breaks their terms of use. Replace real names with names such as `user_1`, and do not upload private data.
+
 ## Files
 
 | File | What it does |
@@ -128,7 +149,7 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
 | `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
-| `tools/` | Scripts that made the sample data in file 5. The app does not need them |
+| `tools/` | Scripts that made the sample data in file 5, and `import_csv.py`. The app does not need them |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |
 | `Setup.bat` | Sets everything up the first time |

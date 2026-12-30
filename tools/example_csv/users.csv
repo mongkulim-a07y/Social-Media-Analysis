@@ -1,0 +1,7 @@
+username,gender,country,created_at
+csv_sokha,Female,Cambodia,2026-10-01 08:00:00
+csv_rithy,Male,Cambodia,2026-10-02 09:30:00
+csv_lina,Other,Vietnam,2026-10-05
+csv_noname_country,Female,,2026-10-06 10:00:00
+,Male,Laos,2026-10-07 10:00:00
+csv_badgender,Robot,Laos,2026-10-07 10:00:00

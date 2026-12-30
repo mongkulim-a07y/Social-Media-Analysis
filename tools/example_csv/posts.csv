@@ -1,0 +1,7 @@
+post_ref,username,content,post_type,created_at
+p1,csv_sokha,"My new cafe is open, come and visit",photo,2026-11-01 09:00:00
+p2,csv_rithy,ថ្ងៃនេះអាកាសធាតុល្អណាស់,text,2026-11-03 18:20:00
+p3,csv_lina,Weekend football highlights,video,2026-11-08T16:45:00
+p4,nobody_here,This user does not exist,text,2026-11-09 10:00:00
+p5,csv_sokha,This date is wrong,text,31/11/2026
+p6,csv_rithy,This type is wrong,podcast,2026-11-10 10:00:00

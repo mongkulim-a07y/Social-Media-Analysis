@@ -4,6 +4,9 @@ gemini_key*
 .env
 .streamlit/secrets.toml
 
+# Real data to import. It can be private, so NEVER upload it.
+my_data/
+
 # Made automatically by the app (theme settings)
 .streamlit/config.toml
 

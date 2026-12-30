@@ -1,0 +1,7 @@
+post_ref,username,comment_text,created_at
+p1,csv_rithy,"Looks great, I want to try the coffee",2026-11-01 11:00:00
+p1,csv_lina,Too expensive for me,2026-11-02 08:15:00
+p3,csv_sokha,What time was the match?,2026-11-08 19:00:00
+p4,csv_lina,The post for this comment was skipped,2026-11-09 12:00:00
+p2,csv_lina,This comment is older than the post,2026-11-01 07:00:00
+p3,csv_rithy,,2026-11-08 20:00:00

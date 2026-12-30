@@ -1,0 +1,180 @@
+"""Load users, posts and comments from CSV files into the social_media database.
+
+Check the files first. This saves nothing:
+    python tools/import_csv.py tools/example_csv
+Then save the good rows:
+    python tools/import_csv.py tools/example_csv --save
+
+The folder can have these files (UTF-8). Any of them can be left out:
+    users.csv     username, gender, country, created_at
+    posts.csv     post_ref, username, content, post_type, created_at
+    comments.csv  post_ref, username, comment_text, created_at
+post_ref is any name for a post inside your files. It tells which post a comment belongs to.
+Dates look like 2026-11-01 09:00:00 or 2026-11-01.
+Bad rows are skipped, and the script says why. Rows that are already saved are not added twice.
+"""
+import argparse
+import csv
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import mysql.connector
+
+from label_sentiment import label_with_words
+
+COLUMNS = {
+    "users": ["username", "gender", "country", "created_at"],
+    "posts": ["post_ref", "username", "content", "post_type", "created_at"],
+    "comments": ["post_ref", "username", "comment_text", "created_at"],
+}
+
+
+class BadRow(Exception):
+    """This row cannot be saved. The message says why."""
+
+
+def read_rows(folder, name):
+    """Read one CSV file. Returns a list of (line number, row). Stops if a column is missing."""
+    path = folder / f"{name}.csv"
+    if not path.exists():
+        print(f"{name}.csv: not found, skipped")
+        return []
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as file:
+            reader = csv.DictReader(file)
+            missing = [c for c in COLUMNS[name] if c not in (reader.fieldnames or [])]
+            if missing:
+                sys.exit(f"{name}.csv: these columns are missing: {', '.join(missing)}. Nothing was saved.")
+            return [(reader.line_num, {c: (row[c] or "").strip() for c in COLUMNS[name]}) for row in reader]
+    except UnicodeDecodeError:
+        sys.exit(f"{name}.csv is not UTF-8. In Excel, save it as 'CSV UTF-8'. Nothing was saved.")
+
+
+def need(row, column, longest=None):
+    """The value of a column that cannot be empty."""
+    if not row[column]:
+        raise BadRow(f"{column} is empty")
+    if longest and len(row[column]) > longest:
+        raise BadRow(f"{column} is longer than {longest} characters")
+    return row[column]
+
+
+def need_date(row):
+    try:
+        when = datetime.fromisoformat(need(row, "created_at"))
+    except ValueError:
+        raise BadRow(f"created_at '{row['created_at']}' is not a date like 2026-11-01 09:00:00") from None
+    when = when.replace(tzinfo=None)   # MySQL DATETIME has no time zone
+    if when > datetime.now():
+        raise BadRow("created_at is in the future")
+    return when
+
+
+def find(cur, sql, params):
+    """The first row of a SELECT, or None."""
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    return rows[0] if rows else None
+
+
+def find_user(cur, row):
+    user = find(cur, "SELECT user_id FROM users WHERE username = %s", (need(row, "username"),))
+    if not user:
+        raise BadRow(f"there is no user '{row['username']}'")
+    return user[0]
+
+
+# Each function below saves one row. It returns False if the row was already in the database.
+
+def add_user(cur, row, posts):
+    name = need(row, "username", 50)
+    if row["gender"] not in ("", "Male", "Female", "Other"):
+        raise BadRow(f"gender '{row['gender']}' must be Male, Female, Other or empty")
+    if len(row["country"]) > 50:
+        raise BadRow("country is longer than 50 characters")
+    when = need_date(row)
+    if find(cur, "SELECT user_id FROM users WHERE username = %s", (name,)):
+        return False
+    cur.execute("INSERT INTO users (username, gender, country, created_at) VALUES (%s, %s, %s, %s)",
+                (name, row["gender"] or None, row["country"] or None, when))
+    return True
+
+
+def add_post(cur, row, posts):
+    ref = need(row, "post_ref")
+    if ref in posts:
+        raise BadRow(f"post_ref '{ref}' is used twice")
+    kind = row["post_type"] or "text"
+    if kind not in ("text", "photo", "video"):
+        raise BadRow(f"post_type '{kind}' must be text, photo or video")
+    content, when, user = need(row, "content"), need_date(row), find_user(cur, row)
+    old = find(cur, "SELECT post_id FROM posts WHERE user_id = %s AND content = %s AND created_at = %s",
+               (user, content, when))
+    if not old:
+        cur.execute("INSERT INTO posts (user_id, content, post_type, created_at) VALUES (%s, %s, %s, %s)",
+                    (user, content, kind, when))
+    posts[ref] = (old[0] if old else cur.lastrowid, when)   # remember it for the comments
+    return not old
+
+
+def add_comment(cur, row, posts):
+    ref = need(row, "post_ref")
+    if ref not in posts:
+        raise BadRow(f"there is no saved post with post_ref '{ref}'")
+    post, posted = posts[ref]
+    text, when, user = need(row, "comment_text"), need_date(row), find_user(cur, row)
+    if when < posted:
+        raise BadRow("the comment is older than its post")
+    if find(cur, """SELECT comment_id FROM comments WHERE post_id = %s AND user_id = %s
+                    AND comment_text = %s AND created_at = %s""", (post, user, text, when)):
+        return False
+    cur.execute("INSERT INTO comments (post_id, user_id, comment_text, created_at) VALUES (%s, %s, %s, %s)",
+                (post, user, text, when))
+    if find(cur, "SHOW TABLES LIKE 'comment_sentiment'", ()):   # label it for the Sentiment page
+        cur.execute("INSERT INTO comment_sentiment (comment_id, sentiment, reason) VALUES (%s, %s, %s)",
+                    (cur.lastrowid, *label_with_words(text)))
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Load CSV files into the social_media database.")
+    parser.add_argument("folder", type=Path, help="folder with users.csv, posts.csv and comments.csv")
+    parser.add_argument("--save", action="store_true", help="save the good rows (without it: only check)")
+    parser.add_argument("--port", type=int, default=3306, help="MySQL port")
+    options = parser.parse_args()
+    sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
+    if not options.folder.is_dir():
+        sys.exit(f"There is no folder named {options.folder}")
+    files = {name: read_rows(options.folder, name) for name in COLUMNS}   # users first, comments last
+
+    con = mysql.connector.connect(host="127.0.0.1", port=options.port, database="social_media",
+                                  user="social_app", password="ChooseNewPassword1!")
+    posts = {}   # post_ref -> (post_id, time of the post)
+    try:
+        cur = con.cursor()
+        for name, add in (("users", add_user), ("posts", add_post), ("comments", add_comment)):
+            added = old = skipped = 0
+            for line, row in files[name]:
+                try:
+                    if add(cur, row, posts):
+                        added += 1
+                    else:
+                        old += 1
+                except (BadRow, mysql.connector.DataError, mysql.connector.IntegrityError) as e:
+                    skipped += 1
+                    print(f"  {name}.csv line {line} skipped: {e}")
+            print(f"{name}: {added} new, {old} already saved, {skipped} skipped")
+        # Everything above is one transaction: save all of it, or none of it
+        if options.save:
+            con.commit()
+            print("Saved.")
+        else:
+            con.rollback()
+            print("This was only a check. Nothing was saved. Add --save to save the new rows.")
+    finally:
+        con.close()   # an error before commit saves nothing
+
+
+if __name__ == "__main__":
+    main()
