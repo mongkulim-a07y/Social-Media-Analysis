@@ -152,7 +152,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
 2. **Save the key.** Run `notepad .env` in the main folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
 3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
-4. **Download and save.** The easy way: double-click `Get YouTube Channel.bat` and paste the channel's name or link. It also offers step 5. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
+4. **Download and save.** The easy way: in the app, choose **YouTube (real)** in the **Data** list, open **Get a YouTube channel**, paste the channel's name or link, and click **Download**. It also offers step 5. `Get YouTube Channel.bat` does the same without the app. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
    ```powershell
    python tools/get_youtube.py ChannelName

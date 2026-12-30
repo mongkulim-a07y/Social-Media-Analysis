@@ -1,12 +1,17 @@
 """The YouTube page. It reads the database social_media_real (see sql/6_Real_Data.sql)."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import altair as alt
 import streamlit as st
 
 from modern import ACCENTS, AMBER, MINT, bars, draw, panel
 
-HOW_TO_FILL = ("There is no YouTube data yet. In PowerShell, inside the main folder, run "
-               "`python tools/get_youtube.py ChannelName`, then "
-               "`python tools/import_csv.py my_data/youtube --real --replace --save`.")
+TOOLS = Path(__file__).parent.parent / "tools"
+FILES = TOOLS.parent / "my_data" / "youtube"   # get_youtube.py saves its CSV files here
+HOW_TO_FILL = "There is no YouTube data yet. Type a channel in the box above and click Download."
 
 # Added to SCHEMA in app.py when the AI works with the real data
 REAL_SCHEMA = """
@@ -20,8 +25,61 @@ likes, shares, follows, hashtags and post_hashtags are EMPTY.
 post_views, posts_archive and comments_archive do NOT exist here. Never use them."""
 
 
+def run_tool(box, name, *options):
+    """Run one script from the folder tools and show its messages. Returns (worked, last message)."""
+    last = ""
+    # A list, not one text, so a channel name can never run as a command
+    tool = subprocess.Popen([sys.executable, "-u", str(TOOLS / name), *options],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            encoding="utf-8", errors="replace", env={**os.environ, "PYTHONUTF8": "1"})
+    try:
+        for line in tool.stdout:   # each message appears as soon as the script prints it
+            if line.strip():
+                last = line.strip()
+                box.text(last)
+        return tool.wait() == 0, last
+    finally:
+        tool.kill()   # only matters if the page is closed or changed before the script ends
+
+
+def show_download(empty):
+    """Download a channel, like Get YouTube Channel.bat. It runs the same scripts."""
+    with st.expander("Get a YouTube channel", expanded=empty), st.form("yt_download"):
+        channel = st.text_input("Channel name or link", placeholder="@name or https://www.youtube.com/@name")
+        gemini = st.checkbox("Also label the comments with Gemini (sends the comment texts to Google, "
+                             "without usernames)", help="Best for Khmer or mixed comments. It can take several "
+                             "minutes. Without it, the English word lists are used.")
+        st.caption("The new channel replaces the channel shown here. The sample data does not change. "
+                   "Do not click anything else until it finishes.")
+        clicked = st.form_submit_button("Download", type="primary")
+    if not clicked:
+        return
+    if not channel.strip():
+        st.warning("Type a channel name or link first.")
+        return
+    with st.status("Downloading from YouTube...") as box:
+        # "--" means that everything after it is the name, even if it starts with "-"
+        worked, message = run_tool(box, "get_youtube.py", "--", channel.strip())
+        if worked:
+            box.update(label="Saving in the database...")
+            worked, message = run_tool(box, "import_csv.py", str(FILES), "--real", "--replace", "--save")
+        box.update(label="Download finished" if worked else "Download failed",
+                   state="complete" if worked else "error")
+    if not worked:
+        st.error(f"{message} The data in the app did not change.")
+        return
+    st.success("The new channel is saved.")
+    if gemini:
+        with st.status("Labelling with Gemini...") as box:
+            worked, message = run_tool(box, "label_gemini.py")
+            box.update(label="Gemini finished" if worked else "Gemini failed",
+                       state="complete" if worked else "error")
+        (st.info if worked else st.warning)(message)
+
+
 def show_youtube(query):
     st.header("YouTube data")
+    show_download(empty=query("SELECT post_id FROM post_totals LIMIT 1").empty)
     t = query("""SELECT COUNT(*) AS Videos, COALESCE(SUM(views), 0) AS Views, COALESCE(SUM(likes), 0) AS Likes,
         COALESCE(SUM(comments), 0) AS Comments, MAX(fetched_at) AS fetched FROM post_totals""")
     if not int(t["Videos"][0]):
