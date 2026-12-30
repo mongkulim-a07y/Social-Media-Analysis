@@ -11,6 +11,7 @@ The folder can have these files (UTF-8). Any of them can be left out:
     comments.csv  post_ref, username, comment_text, created_at
     totals.csv    post_ref, views, likes, comments   (only with --real)
     types.csv     post_ref, video_type (Short or Normal)   (only with --real)
+    lengths.csv   post_ref, seconds   (only with --real)
 post_ref is any name for a post inside your files. It tells which post a comment belongs to.
 Dates look like 2026-11-01 09:00:00 or 2026-11-01.
 --real uses the database social_media_real (from sql/6_YouTube_Data.sql) instead of social_media.
@@ -33,6 +34,7 @@ COLUMNS = {
     "comments": ["post_ref", "username", "comment_text", "created_at"],
     "totals": ["post_ref", "views", "likes", "comments"],
     "types": ["post_ref", "video_type"],
+    "lengths": ["post_ref", "seconds"],
 }
 
 
@@ -167,6 +169,17 @@ def add_type(cur, row, posts):
     return cur.rowcount == 1   # 1 = new row
 
 
+def add_length(cur, row, posts):
+    ref = need(row, "post_ref")
+    if ref not in posts:
+        raise BadRow(f"there is no saved post with post_ref '{ref}'")
+    if not row["seconds"].isdecimal():
+        raise BadRow("seconds must be a whole number")
+    cur.execute("""INSERT INTO video_lengths (post_id, seconds) VALUES (%s, %s)
+                   ON DUPLICATE KEY UPDATE seconds = VALUES(seconds)""", (posts[ref][0], row["seconds"]))
+    return cur.rowcount == 1   # 1 = new row
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load CSV files into the social_media database.")
     parser.add_argument("folder", type=Path, help="folder with users.csv, posts.csv and comments.csv")
@@ -181,7 +194,7 @@ def main():
     if not options.folder.is_dir():
         sys.exit(f"There is no folder named {options.folder}")
     files = {name: read_rows(options.folder, name) for name in COLUMNS
-             if options.real or name not in ("totals", "types")}
+             if options.real or name not in ("totals", "types", "lengths")}
 
     try:
         con = mysql.connector.connect(host="127.0.0.1", port=options.port, user="social_app",
@@ -194,13 +207,14 @@ def main():
     posts = {}   # post_ref -> (post_id, time of the post)
     try:
         cur = con.cursor()
-        if files.get("types") and not find(cur, "SHOW TABLES LIKE 'video_types'", ()):
-            files.pop("types")   # an older database: save everything except the types
-            print("Video types were not saved. Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again.")
+        for name in ("types", "lengths"):   # an older database does not have these tables: skip them
+            if files.get(name) and not find(cur, f"SHOW TABLES LIKE 'video_{name}'", ()):
+                files.pop(name)
+                print(f"Video {name} were not saved. Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again.")
         if options.replace:
             cur.execute("DELETE FROM users")   # ON DELETE CASCADE also deletes everything else
         steps = {"users": add_user, "posts": add_post, "comments": add_comment, "totals": add_totals,
-                 "types": add_type}
+                 "types": add_type, "lengths": add_length}
         for name in files:
             added = old = skipped = 0
             for line, row in files[name]:

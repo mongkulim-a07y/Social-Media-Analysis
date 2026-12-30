@@ -1,5 +1,6 @@
 """The YouTube page. It reads the database social_media_real (see sql/6_YouTube_Data.sql)."""
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,13 @@ TOOLS = Path(__file__).parent.parent / "tools"
 FILES = TOOLS.parent / "my_data" / "youtube"   # get_youtube.py saves its CSV files here
 HOW_TO_FILL = "There is no YouTube data yet. Type a channel or video link in the box above and click Download."
 
+RUN_FILE_6 = ("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again to turn this on. "
+              "It keeps your data. Then download the channel again.")
+# Common words that say nothing about the topic
+SKIP_WORDS = set("""the and for with from that this was are you your his her him she they them our its not but
+    how why what who when where which can will has have had all out about into than then just get got more
+    video videos short shorts official part episode vs feat ft""".split())
+
 # Added to SCHEMA in app.py when the AI works with the real data
 REAL_SCHEMA = """
 IMPORTANT: this database has real YouTube data. Every post is a video, and posts.content is its title.
@@ -22,6 +30,7 @@ In comment_sentiment, positive, negative and neutral comments can all have a rea
 For the top reason of each video use RANK() in a subquery and keep only rnk = 1.
 post_totals(post_id, views, likes, comments, fetched_at)  -- the totals YouTube shows for each video
 video_types(post_id, video_type['Short','Normal'])  -- a video with no row here has an unknown type. Use LEFT JOIN
+video_lengths(post_id, seconds)  -- how long the video is
 GetViews(post_id) and GetEngagement(post_id) read post_totals. Engagement = likes + comments.
 The table comments has only the newest comments of each video. For the total number use post_totals.comments.
 likes, shares, follows, hashtags and post_hashtags are EMPTY.
@@ -108,6 +117,64 @@ def choose_channel(query):
     return ids.get(st.selectbox("Show", ["All channels", *ids], key="yt_channel"))
 
 
+def show_lengths(query, channel):
+    """Compare videos by how long they are."""
+    with panel("yt_lengths", "Video length", "Averages for each video. Shorts are not counted here"):
+        if not has_table(query, "video_lengths"):
+            st.info(RUN_FILE_6)
+            return
+        df = query("""SELECT CASE WHEN l.seconds < 180 THEN 'Under 3 minutes'
+                                  WHEN l.seconds < 900 THEN '3 to 15 minutes'
+                                  WHEN l.seconds < 3600 THEN '15 to 60 minutes'
+                                  ELSE '1 hour or more' END AS video_length, COUNT(*) AS videos,
+            CAST(ROUND(AVG(t.views)) AS DOUBLE) AS avg_views, CAST(ROUND(AVG(t.likes)) AS DOUBLE) AS avg_likes,
+            CAST(ROUND(AVG(t.comments), 1) AS DOUBLE) AS avg_comments,
+            CAST(ROUND(AVG(100 * GetEngagement(p.post_id) / NULLIF(t.views, 0)), 2) AS DOUBLE)
+                AS avg_engagement_rate
+            FROM posts p JOIN post_totals t ON p.post_id = t.post_id
+            JOIN video_lengths l ON p.post_id = l.post_id
+            LEFT JOIN video_types v ON p.post_id = v.post_id
+            WHERE COALESCE(v.video_type, 'Unknown') <> 'Short' AND p.user_id = COALESCE(%s, p.user_id)
+            GROUP BY video_length ORDER BY MIN(l.seconds)""", (channel,))
+        if df.empty:
+            st.info("There are no video lengths yet. Download the channel again.")
+            return
+        st.dataframe(df, hide_index=True)
+        st.caption("With only a few videos in a group, the averages are not reliable.")
+
+
+def title_words(title):
+    """The different words of a title. Khmer letters (1780-17FF) are kept together."""
+    words = re.findall(r"[\w\u1780-\u17FF]+", title.lower().replace("'s", "").replace("\u2019s", ""))
+    return {w for w in words if len(w) > 2 and not w.isdecimal() and w not in SKIP_WORDS}
+
+
+def show_title_words(query, channel):
+    """Find the common words in titles, and check if their videos get more views than usual."""
+    with panel("yt_words", "Words in titles", "Words used in 2 or more videos. "
+               "Compared with usual: 1 = normal views, 2 = twice as many"):
+        kind, join = "'Unknown'", ""
+        if has_table(query, "video_types"):
+            kind, join = "COALESCE(v.video_type, 'Unknown')", "LEFT JOIN video_types v ON p.post_id = v.post_id"
+        df = query(f"""SELECT p.user_id, p.content, CAST(t.views AS DOUBLE) AS views, {kind} AS kind
+            FROM posts p JOIN post_totals t ON p.post_id = t.post_id {join}
+            WHERE t.views IS NOT NULL AND p.user_id = COALESCE(%s, p.user_id)""", (channel,))
+        # "Usual" is the average of the same channel and kind, so big channels and Shorts do not change the result
+        usual = df.groupby(["user_id", "kind"])["views"].transform("mean")
+        df["compared"] = df["views"] / usual.where(usual > 0)
+        df["word"] = df["content"].map(lambda title: sorted(title_words(title)))
+        words = df.explode("word").groupby("word").agg(
+            videos=("views", "size"), avg_views=("views", "mean"), compared_with_usual=("compared", "mean"))
+        words = words[words["videos"] >= 2].reset_index()
+        if words.empty:
+            st.info("No word is used in 2 or more titles.")
+            return
+        words = words.sort_values(["videos", "compared_with_usual", "word"], ascending=[False, False, True])
+        st.dataframe(words.head(15).round({"avg_views": 0, "compared_with_usual": 2}), hide_index=True)
+        st.caption("A word does not cause more views. It only shows which topics had more. "
+                   "Khmer has no spaces between words, so a whole Khmer phrase counts as one word.")
+
+
 def show_youtube(query, delete_all):
     st.header("YouTube data")
     if st.session_state.pop("yt_deleted", False):
@@ -170,8 +237,10 @@ def show_youtube(query, delete_all):
             st.caption("Unknown = downloaded before this table was added, or YouTube did not say. "
                        "Older videos had more time to get views, so check the oldest date before you compare.")
         else:
-            st.info("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again to turn this on. "
-                    "It keeps your data. Then download the channel again.")
+            st.info(RUN_FILE_6)
+
+    show_lengths(query, channel)
+    show_title_words(query, channel)
 
     with panel("yt_top", "Most viewed videos", "Engagement rate = (likes + comments) / views, in %"):
         st.dataframe(query("""SELECT p.content AS video, u.username AS channel, p.created_at AS posted,

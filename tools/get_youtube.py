@@ -71,6 +71,15 @@ def local_time(text):
     return datetime.fromisoformat(text).astimezone(CAMBODIA).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def to_seconds(text):
+    """YouTube writes 1 hour, 2 minutes and 3 seconds as PT1H2M3S. Change it to 3723."""
+    found = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", text)
+    if not found:
+        return 0
+    days, hours, minutes, seconds = (int(n or 0) for n in found.groups())
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds
+
+
 def hide_name(key, channel_id):
     """The same person always gets the same made-up name, but the real name is not saved."""
     return "yt_" + hashlib.sha256((key + channel_id).encode()).hexdigest()[:10]
@@ -160,7 +169,7 @@ def download(key, text, video_limit, comment_limit):
     ids = list(types)
     videos = []
     for i in range(0, len(ids), 50):   # at most 50 videos in each request
-        videos += ask(key, "videos", part="snippet,statistics", id=",".join(ids[i:i + 50])).get("items", [])
+        videos += ask(key, "videos", part="snippet,statistics,contentDetails", id=",".join(ids[i:i + 50])).get("items", [])
 
     posts, comments, totals, first_seen = [], [], [], {}
     for number, video in enumerate(videos, 1):
@@ -195,6 +204,8 @@ def download(key, text, video_limit, comment_limit):
     write_csv("posts", ["post_ref", "username", "content", "post_type", "created_at"], posts)
     write_csv("comments", ["post_ref", "username", "comment_text", "created_at"], comments)
     write_csv("totals", ["post_ref", "views", "likes", "comments"], totals)
+    lengths = [[v["id"], to_seconds(v["contentDetails"].get("duration", ""))] for v in videos]
+    write_csv("lengths", ["post_ref", "seconds"], [row for row in lengths if row[1]])   # 0 = not known
     write_csv("types", ["post_ref", "video_type"], [[v["id"], types[v["id"]]] for v in videos if types[v["id"]]])
 
 

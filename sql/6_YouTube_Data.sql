@@ -114,6 +114,14 @@ CREATE TABLE IF NOT EXISTS video_types (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
+-- New: how long each video is, in seconds
+CREATE TABLE IF NOT EXISTS video_lengths (
+    post_id INT,
+    seconds INT NOT NULL,
+    PRIMARY KEY (post_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
 -- ========== VIEWS: the same as file 2 ==========
 DROP VIEW IF EXISTS interactions;
 CREATE VIEW interactions AS
@@ -173,5 +181,5 @@ DELIMITER ;
 GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
 
--- Check: 11 tables and 3 views
+-- Check: 12 tables and 3 views
 SHOW FULL TABLES;

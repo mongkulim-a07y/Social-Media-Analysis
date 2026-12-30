@@ -169,6 +169,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 
 - A link to one video (`watch?v=`, `youtu.be` or `shorts`) gets only that video. Choose **Keep them** to add it to the videos you have. In PowerShell, put quotes around the link.
 - For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_YouTube_Data.sql` again (it keeps the data).
+- The YouTube page also compares videos by length and shows common words in titles. The lengths are saved when you download, so channels from before need a new download.
 - In the app, choose **Keep them** to add a channel to the ones you have, or **Delete them** to start again. `Get YouTube Channel.bat` always replaces. By hand, leave out `--replace` to keep the old channels.
 - Use the **Show** list on the YouTube and Sentiment pages to see one channel. **Delete all YouTube data** empties the real database, but not the sample data, the CSV files or the Gemini labels. Gemini labels stay in `my_data/youtube/labels.csv`, so if you download a channel again, only its new comments are sent to Google.
 - Commenters get made-up names such as `yt_3fa91c02be`. Comment texts are kept, so do not share the files or show private details.
