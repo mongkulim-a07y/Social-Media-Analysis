@@ -10,7 +10,7 @@ Built for the Database Analysis and Design course, class DS-G3. All the data is 
 |---|---|
 | **Dashboard** | See totals, charts and the top users |
 | **Sentiment** | See positive and negative comments, the reasons, and the most negative posts |
-| **Manage data** | Add users, posts and follows, edit or delete posts, and view user statistics |
+| **Manage data** | Add users, posts and follows, edit or delete posts, view user statistics, and see deleted posts in the archive |
 | **AI assistant** | Ask questions in English, or ask for a change and confirm it |
 
 **Built with:** Python, Streamlit, MySQL 8, Altair, and Google Gemini or Ollama for the AI.
@@ -121,12 +121,12 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 |---|---|
 | `app.py` | Main program: settings, database, Manage data and AI pages |
 | `modern.py` | Dashboard design and queries |
-| `future.py` | Sentiment page |
+| `future.py` | Sentiment page and Archive tab |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
-| `sql/5_Future_Work.sql` | Future work: post views, engagement rate and sentiment |
+| `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment and the archive of deleted posts |
 | `tools/` | Scripts that made the sample data in file 5. The app does not need them |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |

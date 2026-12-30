@@ -13176,3 +13176,196 @@ FROM (SELECT post_id,
       FROM post_sentiment) t
 GROUP BY t.post_group
 ORDER BY t.post_group;
+
+-- ============================================================
+-- PHASE 3: ARCHIVE OF DELETED POSTS AND COMMENTS
+-- Deleted data is copied to an archive first, so we can still analyze it.
+-- ============================================================
+
+-- 11. Posts_archive: one row for each deleted post
+-- No foreign keys: the row must stay even when its user is deleted later.
+-- engagement and views are saved here, because the likes, comments, shares
+-- and views of a post are deleted together with it.
+CREATE TABLE IF NOT EXISTS posts_archive (
+    archive_id INT AUTO_INCREMENT,
+    post_id    INT NOT NULL,
+    user_id    INT NOT NULL,
+    content    TEXT NOT NULL,
+    post_type  ENUM('text', 'photo', 'video') NOT NULL,
+    created_at DATETIME NOT NULL,
+    engagement INT NOT NULL,
+    views      INT NOT NULL,
+    deleted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (archive_id)
+);
+
+-- 12. Comments_archive: one row for each deleted comment
+CREATE TABLE IF NOT EXISTS comments_archive (
+    archive_id   INT AUTO_INCREMENT,
+    comment_id   INT NOT NULL,
+    post_id      INT NOT NULL,
+    user_id      INT NOT NULL,
+    comment_text TEXT NOT NULL,
+    created_at   DATETIME NOT NULL,
+    deleted_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (archive_id)
+);
+
+-- Sample deleted posts and comments, made by tools/make_archive.py.
+-- They were never in the posts table, so no real post is deleted.
+-- BEGIN DATA posts_archive
+INSERT IGNORE INTO posts_archive (archive_id, post_id, user_id, content, post_type, created_at, engagement, views, deleted_at) VALUES
+(1, 90001, 14, 'Blurry sunset from the bus', 'text', '2026-07-07 04:07:04', 2, 14, '2026-07-08 15:50:02'),
+(2, 90002, 42, 'Looking for a roommate', 'photo', '2026-07-19 04:39:05', 9, 25, '2026-07-29 20:22:59'),
+(3, 90003, 6, 'My lunch today', 'video', '2026-07-02 06:17:11', 5, 21, '2026-08-08 03:21:39'),
+(4, 90004, 11, 'Bad day, do not ask', 'photo', '2026-07-05 20:33:30', 3, 19, '2026-08-10 21:31:38'),
+(5, 90005, 18, 'Who took my umbrella?', 'text', '2026-08-13 08:14:14', 7, 27, '2026-08-20 03:48:38'),
+(6, 90006, 16, 'Wrong photo, will post again', 'text', '2026-07-20 21:39:43', 3, 15, '2026-08-22 19:04:26'),
+(7, 90007, 49, 'Giveaway ends tonight', 'video', '2026-08-23 22:58:27', 10, 43, '2026-08-31 13:07:15'),
+(8, 90008, 45, 'Selling a used guitar', 'video', '2026-08-12 19:19:39', 5, 17, '2026-09-03 15:41:38'),
+(9, 90009, 12, 'Practice video, please ignore', 'photo', '2026-08-01 00:03:58', 6, 22, '2026-09-03 22:27:26'),
+(10, 90010, 65, 'Testing my new camera', 'text', '2026-08-23 09:43:46', 1, 8, '2026-09-04 08:02:56'),
+(11, 90011, 55, 'My honest opinion about this cafe', 'video', '2026-08-15 04:16:42', 8, 34, '2026-09-08 18:03:35'),
+(12, 90012, 45, 'Is the internet slow for everyone?', 'text', '2026-09-21 01:31:33', 7, 28, '2026-10-07 14:56:47'),
+(13, 90013, 10, 'Free tickets, comment to win', 'video', '2026-10-14 21:35:32', 7, 26, '2026-10-19 03:52:59'),
+(14, 90014, 75, 'Old haircut photo', 'photo', '2026-10-25 21:36:38', 0, 8, '2026-10-27 05:31:37'),
+(15, 90015, 54, 'First draft of my poem', 'text', '2026-10-17 23:35:29', 7, 29, '2026-10-27 16:15:14'),
+(16, 90016, 38, 'This game is broken', 'photo', '2026-10-14 19:36:40', 10, 34, '2026-11-04 05:23:13'),
+(17, 90017, 63, 'Late night thoughts', 'text', '2026-10-23 10:10:37', 8, 41, '2026-11-05 23:17:33'),
+(18, 90018, 25, 'Selling my old phone, message me', 'video', '2026-11-02 03:56:41', 10, 34, '2026-11-07 14:39:17'),
+(19, 90019, 11, 'I am so tired of exams', 'photo', '2026-10-23 15:53:40', 7, 23, '2026-11-13 04:28:08'),
+(20, 90020, 27, 'Lost my keys near the market', 'text', '2026-11-04 04:40:51', 3, 16, '2026-12-08 06:47:01');
+-- END DATA posts_archive
+
+-- BEGIN DATA comments_archive
+INSERT IGNORE INTO comments_archive (archive_id, comment_id, post_id, user_id, comment_text, created_at, deleted_at) VALUES
+(1, 90001, 90002, 47, 'Good luck', '2026-07-29 15:39:30', '2026-07-29 20:22:59'),
+(2, 90002, 90002, 8, 'Message sent', '2026-07-23 14:00:06', '2026-07-29 20:22:59'),
+(3, 90003, 90002, 37, 'Looks like spam', '2026-07-26 04:50:02', '2026-07-29 20:22:59'),
+(4, 90004, 90002, 6, 'I do not agree', '2026-07-21 12:40:34', '2026-07-29 20:22:59'),
+(5, 90005, 90003, 15, 'Looks like spam', '2026-07-19 12:13:24', '2026-08-08 03:21:39'),
+(6, 90006, 90003, 7, 'Why did you post this?', '2026-07-12 10:23:47', '2026-08-08 03:21:39'),
+(7, 90007, 90003, 39, 'Haha, same here', '2026-08-03 19:06:49', '2026-08-08 03:21:39'),
+(8, 90008, 90004, 48, 'Not worth it', '2026-07-21 14:23:30', '2026-08-10 21:31:38'),
+(9, 90009, 90004, 16, 'Looks like spam', '2026-07-08 13:44:50', '2026-08-10 21:31:38'),
+(10, 90010, 90005, 5, 'Not worth it', '2026-08-19 09:39:55', '2026-08-20 03:48:38'),
+(11, 90011, 90005, 14, 'Looks like spam', '2026-08-18 03:29:24', '2026-08-20 03:48:38'),
+(12, 90012, 90006, 48, 'Message sent', '2026-07-27 14:50:48', '2026-08-22 19:04:26'),
+(13, 90013, 90006, 47, 'Haha, same here', '2026-08-14 15:19:11', '2026-08-22 19:04:26'),
+(14, 90014, 90006, 17, 'Why did you post this?', '2026-08-13 20:39:58', '2026-08-22 19:04:26'),
+(15, 90015, 90007, 11, 'Why did you post this?', '2026-08-29 15:19:12', '2026-08-31 13:07:15'),
+(16, 90016, 90007, 59, 'Not worth it', '2026-08-30 09:06:23', '2026-08-31 13:07:15'),
+(17, 90017, 90007, 52, 'Message sent', '2026-08-27 00:13:13', '2026-08-31 13:07:15'),
+(18, 90018, 90007, 36, 'Good luck', '2026-08-30 16:07:46', '2026-08-31 13:07:15'),
+(19, 90019, 90008, 59, 'Why did you post this?', '2026-08-23 08:36:47', '2026-09-03 15:41:38'),
+(20, 90020, 90008, 18, 'Haha, same here', '2026-08-16 15:28:39', '2026-09-03 15:41:38'),
+(21, 90021, 90009, 45, 'Not worth it', '2026-08-27 04:30:17', '2026-09-03 22:27:26'),
+(22, 90022, 90009, 7, 'Why did you post this?', '2026-08-26 17:59:22', '2026-09-03 22:27:26'),
+(23, 90023, 90009, 53, 'Haha, same here', '2026-08-01 00:44:56', '2026-09-03 22:27:26'),
+(24, 90024, 90009, 32, 'Message sent', '2026-08-30 01:54:13', '2026-09-03 22:27:26'),
+(25, 90025, 90011, 40, 'Haha, same here', '2026-08-23 04:40:54', '2026-09-08 18:03:35'),
+(26, 90026, 90011, 61, 'Why did you post this?', '2026-08-28 01:06:30', '2026-09-08 18:03:35'),
+(27, 90027, 90011, 5, 'Looks like spam', '2026-09-04 17:17:11', '2026-09-08 18:03:35'),
+(28, 90028, 90011, 57, 'Not worth it', '2026-08-25 11:03:28', '2026-09-08 18:03:35'),
+(29, 90029, 90012, 57, 'Why did you post this?', '2026-09-22 14:50:25', '2026-10-07 14:56:47'),
+(30, 90030, 90012, 53, 'I do not agree', '2026-09-29 06:29:29', '2026-10-07 14:56:47'),
+(31, 90031, 90012, 62, 'Message sent', '2026-09-21 13:47:45', '2026-10-07 14:56:47'),
+(32, 90032, 90013, 8, 'Why did you post this?', '2026-10-16 08:16:14', '2026-10-19 03:52:59'),
+(33, 90033, 90013, 31, 'Good luck', '2026-10-16 14:09:54', '2026-10-19 03:52:59'),
+(34, 90034, 90015, 61, 'Looks like spam', '2026-10-21 00:02:04', '2026-10-27 16:15:14'),
+(35, 90035, 90015, 7, 'Message sent', '2026-10-20 07:24:45', '2026-10-27 16:15:14'),
+(36, 90036, 90015, 13, 'Is this real?', '2026-10-20 07:00:37', '2026-10-27 16:15:14'),
+(37, 90037, 90016, 62, 'Why did you post this?', '2026-11-04 02:38:56', '2026-11-04 05:23:13'),
+(38, 90038, 90016, 34, 'Is this real?', '2026-10-15 04:13:29', '2026-11-04 05:23:13'),
+(39, 90039, 90016, 10, 'Looks like spam', '2026-10-17 01:57:26', '2026-11-04 05:23:13'),
+(40, 90040, 90016, 59, 'Good luck', '2026-11-02 02:36:41', '2026-11-04 05:23:13'),
+(41, 90041, 90017, 28, 'Is this real?', '2026-11-03 11:15:18', '2026-11-05 23:17:33'),
+(42, 90042, 90017, 53, 'Not worth it', '2026-10-30 08:21:47', '2026-11-05 23:17:33'),
+(43, 90043, 90017, 8, 'Haha, same here', '2026-11-02 16:36:47', '2026-11-05 23:17:33'),
+(44, 90044, 90018, 39, 'Is this real?', '2026-11-02 11:15:50', '2026-11-07 14:39:17'),
+(45, 90045, 90018, 28, 'Looks like spam', '2026-11-05 17:02:18', '2026-11-07 14:39:17'),
+(46, 90046, 90018, 8, 'Haha, same here', '2026-11-05 01:23:55', '2026-11-07 14:39:17'),
+(47, 90047, 90018, 76, 'I do not agree', '2026-11-05 05:11:39', '2026-11-07 14:39:17'),
+(48, 90048, 90019, 24, 'Why did you post this?', '2026-11-06 17:09:21', '2026-11-13 04:28:08'),
+(49, 90049, 90019, 9, 'Good luck', '2026-11-07 02:14:37', '2026-11-13 04:28:08'),
+(50, 90050, 90019, 78, 'I do not agree', '2026-10-24 15:03:44', '2026-11-13 04:28:08'),
+(51, 90051, 90020, 42, 'Good luck', '2026-11-26 09:24:09', '2026-12-08 06:47:01');
+-- END DATA comments_archive
+
+-- ========== TRIGGERS: copy the rows before they are deleted ==========
+-- ON DELETE CASCADE does not start the triggers of the child table.
+-- So the posts trigger must copy the post's comments itself,
+-- and the users trigger must copy the user's posts and comments itself.
+DROP TRIGGER IF EXISTS archive_comment_delete;
+DROP TRIGGER IF EXISTS archive_post_delete;
+DROP TRIGGER IF EXISTS archive_user_delete;
+
+DELIMITER //
+-- 1. A comment is deleted
+CREATE TRIGGER archive_comment_delete
+BEFORE DELETE ON comments
+FOR EACH ROW
+BEGIN
+    INSERT INTO comments_archive (comment_id, post_id, user_id, comment_text, created_at)
+    VALUES (OLD.comment_id, OLD.post_id, OLD.user_id, OLD.comment_text, OLD.created_at);
+END //
+
+-- 2. A post is deleted: copy the post and all its comments
+CREATE TRIGGER archive_post_delete
+BEFORE DELETE ON posts
+FOR EACH ROW
+BEGIN
+    INSERT INTO posts_archive (post_id, user_id, content, post_type, created_at, engagement, views)
+    VALUES (OLD.post_id, OLD.user_id, OLD.content, OLD.post_type, OLD.created_at,
+            GetEngagement(OLD.post_id), GetViews(OLD.post_id));
+
+    INSERT INTO comments_archive (comment_id, post_id, user_id, comment_text, created_at)
+    SELECT comment_id, post_id, user_id, comment_text, created_at
+    FROM comments
+    WHERE post_id = OLD.post_id;
+END //
+
+-- 3. A user is deleted: copy the user's posts, the comments on those posts,
+--    and the user's comments on other posts (OR copies each comment only once)
+CREATE TRIGGER archive_user_delete
+BEFORE DELETE ON users
+FOR EACH ROW
+BEGIN
+    INSERT INTO posts_archive (post_id, user_id, content, post_type, created_at, engagement, views)
+    SELECT post_id, user_id, content, post_type, created_at,
+           GetEngagement(post_id), GetViews(post_id)
+    FROM posts
+    WHERE user_id = OLD.user_id;
+
+    INSERT INTO comments_archive (comment_id, post_id, user_id, comment_text, created_at)
+    SELECT comment_id, post_id, user_id, comment_text, created_at
+    FROM comments
+    WHERE user_id = OLD.user_id
+       OR post_id IN (SELECT post_id FROM posts WHERE user_id = OLD.user_id);
+END //
+DELIMITER ;
+
+-- Test: remove the "--" on the next 2 lines and run them alone.
+-- DELETE FROM posts WHERE post_id = 100;
+-- SELECT * FROM posts_archive WHERE post_id = 100;
+
+-- ------------------------------------------------------------
+-- Query 18: Number of posts deleted each month
+-- ------------------------------------------------------------
+SELECT DATE_FORMAT(deleted_at, '%Y-%m') AS deleted_month,
+       COUNT(*) AS deleted_posts
+FROM posts_archive
+GROUP BY DATE_FORMAT(deleted_at, '%Y-%m')
+ORDER BY deleted_month;
+
+-- ------------------------------------------------------------
+-- Query 19: Average engagement of deleted posts and kept posts
+-- ------------------------------------------------------------
+SELECT 'Kept' AS post_group,
+       COUNT(*) AS total_posts,
+       ROUND(AVG(GetEngagement(post_id)), 2) AS avg_engagement,
+       ROUND(AVG(GetViews(post_id)), 1)      AS avg_views
+FROM posts
+UNION ALL
+SELECT 'Deleted', COUNT(*), ROUND(AVG(engagement), 2), ROUND(AVG(views), 1)
+FROM posts_archive;

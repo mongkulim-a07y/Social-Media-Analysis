@@ -5,7 +5,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from pathlib import Path
-from future import show_sentiment
+from future import show_archive, show_sentiment
 from modern import apply_style, show_dashboard
 
 # ---- Settings: change these to match your computer ----
@@ -30,6 +30,8 @@ follows(follower_id, followee_id, created_at)  -- followee is the one being foll
 hashtags(hashtag_id, tag_name)
 post_hashtags(post_id, hashtag_id)
 post_views(view_id, user_id, post_id, source['feed','profile','hashtag','share'], viewed_at)  -- user_id is who saw the post
+posts_archive(archive_id, post_id, user_id, content, post_type, created_at, engagement, views, deleted_at)  -- deleted posts
+comments_archive(archive_id, comment_id, post_id, user_id, comment_text, created_at, deleted_at)  -- deleted comments
 comment_sentiment(comment_id, sentiment['positive','negative','neutral'], reason)  -- reason explains negative comments
 post_sentiment(post_id, positive, negative, neutral, negative_percent)  -- a view: number of comments of each kind
 interactions(interaction_type['like','comment','share'], user_id, post_id, created_at)  -- user_id is who made the interaction
@@ -87,6 +89,7 @@ If several names share first place, say that they tied."""
 CHANGE_RULES = """
 Reply with ONE INSERT, UPDATE or DELETE statement only, no explanation. UPDATE and DELETE must have a specific WHERE.
 Change only the tables. NEVER change user_summary, interactions or post_sentiment: they are views calculated from the tables.
+NEVER change posts_archive or comments_archive: triggers fill them when a post, comment or user is deleted.
 In INSERT never give user_id for a new user, post_id for a new post, or created_at: MySQL fills them in.
 Totals are not stored. A like is one row in likes: one user liking one post, at most once per post.
 Example, add 3 likes to user "someone" (3 different users like their newest post):
@@ -345,7 +348,7 @@ def highs_and_lows(df):
 
 def manage():
     st.header("Manage data")
-    t1, t2, t3, t4 = st.tabs(["Users", "Posts", "Follows", "User stats"])
+    t1, t2, t3, t4, t5 = st.tabs(["Users", "Posts", "Follows", "User stats", "Archive"])
     with t1, st.form("user"):
         name = st.text_input("Username")
         gender = st.selectbox("Gender", ["Female", "Male", "Other"])
@@ -387,6 +390,8 @@ def manage():
                 st.dataframe(pd.DataFrame(r.fetchall(), columns=r.column_names), hide_index=True)
         finally:
             con.close()
+    with t5:   # drawn after the Posts tab, so a post deleted just now is already here
+        show_archive(query)
 
 
 def assistant():

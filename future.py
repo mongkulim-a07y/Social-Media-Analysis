@@ -51,3 +51,21 @@ def show_sentiment(query):
             ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10"""), hide_index=True)
     st.caption("The negative comments are made up for this project, so this page shows the method, "
                "not real findings.")
+
+
+def show_archive(query):
+    """The Archive tab in Manage data. Triggers in MySQL fill these tables."""
+    if not has_table(query, "posts_archive"):
+        st.info(NEED_FILE_5)
+        return
+    st.caption("MySQL triggers copy posts and comments here before they are deleted. Newest first.")
+    st.subheader("Deleted posts")
+    st.dataframe(query("""SELECT a.post_id, COALESCE(u.username, '(deleted user)') AS author, a.content,
+        a.post_type, a.engagement, a.views, a.created_at, a.deleted_at
+        FROM posts_archive a LEFT JOIN users u ON a.user_id = u.user_id
+        ORDER BY a.deleted_at DESC, a.archive_id DESC LIMIT 100"""), hide_index=True)
+    st.subheader("Deleted comments")
+    st.dataframe(query("""SELECT a.comment_id, a.post_id, COALESCE(u.username, '(deleted user)') AS author,
+        a.comment_text, a.created_at, a.deleted_at
+        FROM comments_archive a LEFT JOIN users u ON a.user_id = u.user_id
+        ORDER BY a.deleted_at DESC, a.archive_id DESC LIMIT 100"""), hide_index=True)
