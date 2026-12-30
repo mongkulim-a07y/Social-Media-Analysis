@@ -46,7 +46,10 @@ if __name__ == "__main__":
     con.close()
 
     different = sorted({text for _, text in comments})
-    labels = {text: label_with_words(text) for text in different}
+    labels = {}
+    for text in different:
+        sentiment, reason = label_with_words(text)
+        labels[text] = sentiment, reason if sentiment == "negative" else None   # as in the results document
     if read_options().gemini:
         try:
             labels = label_with_gemini(different)

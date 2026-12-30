@@ -1,4 +1,5 @@
 """The YouTube page. It reads the database social_media_real (see sql/6_Real_Data.sql)."""
+import altair as alt
 import streamlit as st
 
 from modern import ACCENTS, AMBER, MINT, bars, draw, panel
@@ -10,6 +11,8 @@ HOW_TO_FILL = ("There is no YouTube data yet. In PowerShell, inside the app fold
 # Added to SCHEMA in app.py when the AI works with the real data
 REAL_SCHEMA = """
 IMPORTANT: this database has real YouTube data. Every post is a video, and posts.content is its title.
+In comment_sentiment, positive, negative and neutral comments can all have a reason. Filter by sentiment first.
+For the top reason of each video use RANK() in a subquery and keep only rnk = 1.
 post_totals(post_id, views, likes, comments, fetched_at)  -- the totals YouTube shows for each video
 GetViews(post_id) and GetEngagement(post_id) read post_totals. Engagement = likes + comments.
 The table comments has only the newest comments of each video. For the total number use post_totals.comments.
@@ -43,10 +46,17 @@ def show_youtube(query):
         draw(bars(query("""SELECT LEFT(DAYNAME(p.created_at), 3) AS day, CAST(AVG(t.views) AS DOUBLE) AS views,
             COUNT(*) AS videos FROM posts p JOIN post_totals t ON p.post_id = t.post_id
             GROUP BY WEEKDAY(p.created_at), day ORDER BY WEEKDAY(p.created_at)"""), "day", "views", MINT))
-    with right, panel("yt_reasons", "Why comments are negative", "Number of comments for each reason"):
-        draw(bars(query("""SELECT reason, COUNT(*) AS comments FROM comment_sentiment
-            WHERE sentiment = 'negative' GROUP BY reason ORDER BY comments DESC, reason"""),
-            "reason", "comments", AMBER))
+    with right, panel("yt_reasons", "Reasons", "Number of comments for each reason"):
+        choice = st.segmented_control("Comments", ["positive", "negative", "neutral"], default="positive",
+                                      key="yt_reason", label_visibility="collapsed") or "positive"
+        df = query("""SELECT COALESCE(reason, 'no reason yet') AS reason, COUNT(*) AS comments
+            FROM comment_sentiment WHERE sentiment = %s
+            GROUP BY COALESCE(reason, 'no reason yet') ORDER BY comments DESC, reason""", (choice,))
+        # Bars from left to right, because the reasons are too long to fit under upright bars
+        draw(alt.Chart(df).mark_bar(color=AMBER, cornerRadius=6, size=14).encode(
+            x=alt.X("comments:Q", title=None), y=alt.Y("reason:N", sort=None, title=None,
+                                                       axis=alt.Axis(labelLimit=200)),
+            tooltip=["reason", "comments"]))
 
     with panel("yt_groups", "What makes a video negative?",
                "Negative = more negative than positive comments. Mixed = the same number"):

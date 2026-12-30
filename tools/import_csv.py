@@ -170,8 +170,14 @@ def main():
     files = {name: read_rows(options.folder, name) for name in COLUMNS
              if options.real or name != "totals"}
 
-    con = mysql.connector.connect(host="127.0.0.1", port=options.port, user="social_app", password="ChooseNewPassword1!",
-                                  database="social_media_real" if options.real else "social_media")
+    try:
+        con = mysql.connector.connect(host="127.0.0.1", port=options.port, user="social_app",
+                                      password="ChooseNewPassword1!",
+                                      database="social_media_real" if options.real else "social_media")
+    except mysql.connector.Error as e:
+        if options.real and e.errno in (1044, 1049):   # the real database does not exist yet
+            sys.exit("Run sql/6_Real_Data.sql in MySQL Workbench (as root) first.")
+        sys.exit(f"Could not open the database: {e.msg}")
     posts = {}   # post_ref -> (post_id, time of the post)
     try:
         cur = con.cursor()

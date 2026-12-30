@@ -4,6 +4,7 @@
     python tools/get_youtube.py ChannelName --videos 50 --comments 200
 
 Type the name without the @, because PowerShell does not accept it.
+Without a name, the script asks for it. A link to the channel works there too.
 It needs a free key in youtube_key.txt (see the README). NEVER share that file.
 It writes CSV files to my_data/youtube. Load them with tools/import_csv.py --real.
 Names of commenters are not saved: each person gets a made-up name such as yt_3fa91c02be.
@@ -11,9 +12,11 @@ Names of commenters are not saved: each person gets a made-up name such as yt_3f
 import argparse
 import csv
 import hashlib
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 import requests
 
@@ -65,6 +68,15 @@ def local_time(text):
 def hide_name(key, channel_id):
     """The same person always gets the same made-up name, but the real name is not saved."""
     return "yt_" + hashlib.sha256((key + channel_id).encode()).hexdigest()[:10]
+
+
+def clean_name(text):
+    """Turn a name, @name or link such as https://www.youtube.com/@name/videos into @name."""
+    text = unquote(text.strip().strip('"'))
+    found = re.search(r"@([^/?\s]+)", text)
+    if not found and "/" in text:
+        sys.exit("This link has no @name. Open the channel's page and copy the name that starts with @.")
+    return "@" + (found.group(1) if found else text)
 
 
 def write_csv(name, columns, rows):
@@ -127,7 +139,7 @@ def download(key, handle, video_limit, comment_limit):
 
 def main():
     parser = argparse.ArgumentParser(description="Download one YouTube channel with the official API.")
-    parser.add_argument("channel", help="the @name of the channel, typed without the @")
+    parser.add_argument("channel", nargs="?", help="the @name of the channel, typed without the @")
     parser.add_argument("--videos", type=int, default=30, help="number of newest videos (default 30)")
     parser.add_argument("--comments", type=int, default=100, help="most comments per video (default 100)")
     options = parser.parse_args()
@@ -136,8 +148,11 @@ def main():
         key = KEY_FILE.read_text(encoding="utf-8-sig").strip()
     except OSError:
         sys.exit("youtube_key.txt was not found in the app folder. See the README.")
+    channel = options.channel or input("Channel name or link: ")
+    if not channel.strip():
+        sys.exit("No channel name was typed.")
     try:
-        download(key, "@" + options.channel.lstrip("@"), options.videos, options.comments)
+        download(key, clean_name(channel), options.videos, options.comments)
     except ApiError as e:
         sys.exit(f"YouTube said: {e}. No files were changed.")
     print("Done. Next: python tools/import_csv.py my_data/youtube --real --replace --save")

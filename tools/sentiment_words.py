@@ -15,13 +15,28 @@ NEGATIVE = {
                      "tasteless", "disappointed"],
     "dislike": ["bad", "boring", "hate", "worst", "terrible", "scam"],   # no clear reason
 }
-POSITIVE = ["amazing", "great", "nice", "love", "beautiful", "wow", "respect", "congratulations",
-            "well done", "good", "keep going", "thanks", "made my day", "want to try",
-            "need to try", "count me in"]
+# Positive words, grouped by reason. The first group that matches gives the reason.
+POSITIVE = {
+    "thanks": ["thanks", "thank you", "tysm"],
+    "funny": ["funny", "hilarious"],
+    "excited for more": ["can't wait", "keep going", "want to try", "need to try", "count me in"],
+    "good content": ["amazing", "great", "nice", "beautiful", "wow", "well done", "good", "awesome",
+                     "best", "perfect", "excellent", "goated"],
+    "love or support": ["love", "respect", "congratulations", "made my day"],
+}
 
-# Emojis, for real comments
+# A comment with no positive or negative word is neutral. These words only give its reason.
+NEUTRAL = {
+    "asks for the next video": ["next part", "next video", "next volume", "next episode", "part 2",
+                                "when will", "waiting for"],
+    "joke": ["lol", "lmao"],
+    "greeting": ["hello", "hi", "hey", "good morning", "good night"],
+}
+
+# Emojis
 NEGATIVE_EMOJIS = ["👎", "😡", "🤮"]
-POSITIVE_EMOJIS = ["❤", "😍", "🥰", "👍", "👏", "🔥"]
+POSITIVE_EMOJIS = ["❤", "😍", "🥰", "👍", "👏", "🔥"]   # reason: love or support
+JOKE_EMOJIS = ["😂", "🤣", "💀"]
 
 
 def has_word(text, words):
@@ -29,12 +44,34 @@ def has_word(text, words):
     return any(re.search(rf"\b{re.escape(word)}\b", text.lower()) for word in words)
 
 
-def label_with_words(text):
-    """Returns (sentiment, reason). Negative words are checked first."""
-    for reason, words in NEGATIVE.items():
+def find_reason(text, groups):
+    """The reason of the first group with a matching word, or None."""
+    for reason, words in groups.items():
         if has_word(text, words):
-            return "negative", reason
-    if any(emoji in text for emoji in NEGATIVE_EMOJIS):
-        return "negative", "dislike"
-    good = has_word(text, POSITIVE) or any(emoji in text for emoji in POSITIVE_EMOJIS)
-    return ("positive" if good else "neutral"), None
+            return reason
+    return None
+
+
+def label_with_words(text):
+    """Returns (sentiment, reason). Negative words are checked first, then positive words."""
+    text = text.replace("\u2019", "'")   # phones often type a curly apostrophe
+    reason = find_reason(text, NEGATIVE)
+    if reason or any(emoji in text for emoji in NEGATIVE_EMOJIS):
+        return "negative", reason or "dislike"
+    reason = find_reason(text, POSITIVE)
+    if reason or any(emoji in text for emoji in POSITIVE_EMOJIS):
+        return "positive", reason or "love or support"
+    return "neutral", neutral_reason(text)
+
+
+def neutral_reason(text):
+    if re.search(r"https?://|\b\d{1,2}:\d{2}\b", text):
+        return "timestamp or link"
+    reason = find_reason(text, NEUTRAL)
+    if reason == "asks for the next video":
+        return reason
+    if "?" in text:
+        return "question"
+    if any(emoji in text for emoji in JOKE_EMOJIS):
+        return "joke"
+    return reason or "other"
