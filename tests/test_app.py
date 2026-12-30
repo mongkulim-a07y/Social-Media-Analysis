@@ -1,0 +1,155 @@
+"""Automatic tests. Run them after every change:
+
+    python tests/test_app.py
+
+They need no internet and no API key. Tests that change data undo it right away (ROLLBACK),
+so your databases stay the same. If MySQL is not running, the database tests are skipped.
+"""
+import logging
+import sys
+import unittest
+import warnings
+from pathlib import Path
+
+import mysql.connector
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tools")]
+logging.disable(logging.WARNING)   # Streamlit warns when it runs without a browser
+from get_youtube import clean_name, find_video_id, to_seconds   # noqa: E402
+from real import title_words   # noqa: E402
+from sentiment_words import label_with_words   # noqa: E402
+from streamlit.testing.v1 import AppTest   # noqa: E402
+
+SAMPLE, YOUTUBE = "social_media", "social_media_real"
+
+
+def connect(database, user="viewer", password="viewer123"):
+    """Open a database, or skip the test if it is not there."""
+    try:
+        return mysql.connector.connect(host="localhost", database=database, user=user, password=password)
+    except mysql.connector.Error as e:
+        raise unittest.SkipTest(f"cannot open {database}: {e.msg}") from None
+
+
+class TestSmallFunctions(unittest.TestCase):
+    """These need no database."""
+
+    def test_video_links(self):
+        for link in ("https://www.youtube.com/watch?v=UnDR35Gy6xQ&t=10s", "https://youtu.be/UnDR35Gy6xQ?si=a",
+                     "https://www.youtube.com/shorts/UnDR35Gy6xQ"):
+            self.assertEqual(find_video_id(link), "UnDR35Gy6xQ")
+        self.assertIsNone(find_video_id("https://www.youtube.com/@UnseenWhispers/videos"))
+
+    def test_channel_names(self):
+        for text in ("Name", "@Name", "https://www.youtube.com/@Name/videos"):
+            self.assertEqual(clean_name(text), "@Name")
+
+    def test_video_length(self):
+        self.assertEqual(to_seconds("PT45S"), 45)
+        self.assertEqual(to_seconds("PT1H2M3S"), 3723)
+        self.assertEqual(to_seconds("P0D"), 0)
+
+    def test_word_lists(self):
+        self.assertEqual(label_with_words("I love this video")[0], "positive")
+        self.assertEqual(label_with_words("This is boring")[0], "negative")
+        self.assertEqual(label_with_words("Where is this?")[0], "neutral")
+
+    def test_title_words(self):
+        self.assertEqual(title_words("The BEST food (2024) - ម្ហូបខ្មែរ"), {"best", "food", "ម្ហូបខ្មែរ"})
+
+    def test_full_project_file(self):
+        """5_Full_Project.sql must have the same text as files 1-4."""
+        full = (ROOT / "sql" / "5_Full_Project.sql").read_text(encoding="utf-8")
+        for name in ("1_DDL", "2_View_Procedure_Function_Trigger", "3_DQL", "4_DML"):
+            text = (ROOT / "sql" / f"{name}.sql").read_text(encoding="utf-8").strip()
+            self.assertTrue(text in full, f"{name}.sql was changed, but 5_Full_Project.sql was not")
+
+
+class TestSampleDatabase(unittest.TestCase):
+    """The views, functions, procedure, triggers and accounts of the sample database."""
+
+    def setUp(self):
+        self.con = connect(SAMPLE)
+        self.addCleanup(self.con.close)
+
+    def value(self, sql, con=None):
+        cur = (con or self.con).cursor()
+        cur.execute(sql)
+        return cur.fetchall()[0][0]
+
+    def test_engagement_adds_up(self):
+        """Engagement of all posts = all likes + comments + shares."""
+        parts = "(SELECT COUNT(*) FROM likes) + (SELECT COUNT(*) FROM comments) + (SELECT COUNT(*) FROM shares)"
+        self.assertEqual(self.value("SELECT SUM(GetEngagement(post_id)) FROM posts"), self.value(f"SELECT {parts}"))
+        self.assertEqual(self.value("SELECT COUNT(*) FROM interactions"), self.value(f"SELECT {parts}"))
+
+    def test_views_add_up(self):
+        self.assertEqual(self.value("SELECT SUM(GetViews(post_id)) FROM posts"),
+                         self.value("SELECT COUNT(*) FROM post_views"))
+
+    def test_feed(self):
+        """The feed has at most 10 posts, the best first, and never the user's own posts."""
+        user, name = 3, self.value("SELECT username FROM users WHERE user_id = 3")
+        cur = self.con.cursor(dictionary=True)
+        cur.callproc("GetFeed", (user, 10))
+        rows = next(iter(cur.stored_results())).fetchall()
+        self.assertTrue(0 < len(rows) <= 10)
+        self.assertNotIn(name, [r["author"] for r in rows])
+        scores = [r["score"] for r in rows]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_viewer_cannot_change_data(self):
+        with self.assertRaises(mysql.connector.Error) as error:
+            self.con.cursor().execute("DELETE FROM users WHERE user_id = -1")   # -1: nobody has this ID
+        self.assertEqual(error.exception.errno, 1142)   # 1142 = this account may not do that
+
+    def test_triggers(self):
+        """Nobody can follow themselves, and a deleted post is copied to the archive."""
+        con = connect(SAMPLE, "social_app", "ChooseNewPassword1!")
+        con.autocommit = False   # nothing is saved without COMMIT
+        self.addCleanup(con.close)
+        self.addCleanup(con.rollback)   # runs before close, also when the test fails
+        cur = con.cursor()
+        with self.assertRaises(mysql.connector.Error) as error:
+            cur.execute("INSERT INTO follows (follower_id, followee_id) VALUES (3, 3)")
+        self.assertIn("follow themselves", error.exception.msg)
+        post = self.value("SELECT MAX(post_id) FROM posts", con)
+        cur.execute("DELETE FROM posts WHERE post_id = %s", (post,))
+        self.assertEqual(self.value(f"SELECT COUNT(*) FROM posts_archive WHERE post_id = {post}", con), 1)
+
+
+class TestPages(unittest.TestCase):
+    """Open every page of the app and check that there is no error."""
+
+    def open_pages(self, data):
+        at = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        at.sidebar.selectbox(key="dataset").set_value(data).run()
+        for page in at.sidebar.radio[0].options:
+            with self.subTest(page=page):
+                at.sidebar.radio[0].set_value(page).run()
+                self.assertEqual([e.value for e in list(at.exception) + list(at.error)], [])
+        return at
+
+    def test_sample_pages(self):
+        connect(SAMPLE).close()
+        self.open_pages("Sample data")
+
+    def test_youtube_pages(self):
+        connect(YOUTUBE).close()
+        self.open_pages("YouTube (real)")
+
+    def test_dashboard_numbers(self):
+        """The dashboard shows the same number of users as MySQL."""
+        con = connect(SAMPLE)
+        self.addCleanup(con.close)
+        cur = con.cursor()
+        cur.execute("SELECT COUNT(*) FROM users")
+        users = cur.fetchall()[0][0]
+        at = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        self.assertTrue(any(f"<b>{users:,}</b><span>Users</span>" in m.value for m in at.markdown))
+
+
+if __name__ == "__main__":
+    warnings.filterwarnings("ignore")
+    unittest.main(verbosity=2, warnings="ignore")

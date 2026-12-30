@@ -176,6 +176,16 @@ This downloads the newest videos and comments of one public channel. It goes int
 - Without step 5, the labels come from the English word lists in `tools/sentiment_words.py`, so comments in other languages are mostly labelled neutral.
 - Gemini chooses a reason for every comment from the lists in `REASONS` in `tools/label_gemini.py`. Change it to suit your channel, delete `my_data/youtube/labels.csv`, and run step 5 again.
 
+## Test the app
+
+After you change the code or the SQL, run this in PowerShell, inside the main folder:
+
+```powershell
+python tests/test_app.py
+```
+
+It takes about 10 seconds. `OK` at the end means that every test passed. `FAIL` or `ERROR` shows which test found a problem. The tests need no internet or key, and they undo their changes to the data. If MySQL is not running, the database tests are skipped, and the end says `OK (skipped=...)`.
+
 ## Files
 
 | File | What it does |
@@ -197,6 +207,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `tools/sentiment_words.py` | Word lists for simple sentiment labels |
 | `tools/example_csv/` | Example files for the import |
 | `sql/accounts.sql` | Creates the 2 accounts: one can only read, one can change data |
+| `tests/test_app.py` | Automatic tests |
 | `Setup.bat` | Sets everything up the first time |
 | `Start App.bat` | Opens the app |
 | `Get YouTube Channel.bat` | Downloads a YouTube channel and saves it in the database |
