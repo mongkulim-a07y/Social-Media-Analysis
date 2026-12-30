@@ -5,7 +5,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from pathlib import Path
-from future import show_archive, show_sentiment
+from future import show_archive, show_feed, show_sentiment
 from modern import apply_style, show_dashboard
 
 # ---- Settings: change these to match your computer ----
@@ -473,9 +473,10 @@ for name in ("ai_choice", "gemini_model", "ollama_model"):   # remember the AI w
     if name in st.session_state:
         st.session_state[name] = st.session_state[name]
 
-page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Sentiment", "Manage data", "AI assistant"])
+page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Sentiment", "Feed", "Manage data", "AI assistant"])
 try:
     {"Dashboard": lambda: show_dashboard(query), "Sentiment": lambda: show_sentiment(query),
+     "Feed": lambda: show_feed(query, connect),
      "Manage data": manage, "AI assistant": assistant}[page]()
 except mysql.connector.Error as e:
     st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")

@@ -10,6 +10,7 @@ Built for the Database Analysis and Design course, class DS-G3. All the data is 
 |---|---|
 | **Dashboard** | See totals, charts and the top users |
 | **Sentiment** | See positive and negative comments, the reasons, and the most negative posts |
+| **Feed** | Type a user ID to see the 10 best posts for that user, and why |
 | **Manage data** | Add users, posts and follows, edit or delete posts, view user statistics, and see deleted posts in the archive |
 | **AI assistant** | Ask questions in English, or ask for a change and confirm it |
 
@@ -121,12 +122,12 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 |---|---|
 | `app.py` | Main program: settings, database, Manage data and AI pages |
 | `modern.py` | Dashboard design and queries |
-| `future.py` | Sentiment page and Archive tab |
+| `future.py` | Sentiment page, Feed page and Archive tab |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
-| `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment and the archive of deleted posts |
+| `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
 | `tools/` | Scripts that made the sample data in file 5. The app does not need them |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |
@@ -134,6 +135,7 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 | `Start App.bat` | Opens the app |
 | `requirements.txt` | Python packages |
 | `docs/Web_App_Build_Guide.docx` | How the app was built |
+| `docs/FUTURE_WORK_RESULTS.md` | The future work queries and their results |
 
 ## Fix a problem
 

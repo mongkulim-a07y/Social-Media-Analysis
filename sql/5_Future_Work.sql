@@ -13369,3 +13369,76 @@ FROM posts
 UNION ALL
 SELECT 'Deleted', COUNT(*), ROUND(AVG(engagement), 2), ROUND(AVG(views), 1)
 FROM posts_archive;
+
+-- ============================================================
+-- PHASE 4: A SIMPLE FEED
+-- Decide which posts each user sees first, and say why.
+-- ============================================================
+
+-- ========== PROCEDURE: the best posts for one user ==========
+-- Each post gets a score:
+--   +10  if the user follows the author
+--   + 5  for each hashtag of the post that is one of the user's 3 most-liked hashtags
+--   + engagement / 5  (popular posts go up a little: at most about 5 points)
+--   - 1  for every 30 days of age, at most 10
+-- Age is counted from the newest post, not from today, so the result is repeatable.
+-- The user's own posts are never shown. Deleted posts are not in the posts table.
+-- Why only 3: most users have liked nearly every hashtag at least once,
+-- so counting all of them would give almost every post the bonus.
+-- Example: followed author, 2 favorite hashtags, 20 engagement, 60 days old
+--          = 10 + 5*2 + 20/5 - 2 = 22 points
+DROP PROCEDURE IF EXISTS GetFeed;
+
+DELIMITER //
+CREATE PROCEDURE GetFeed(IN p_user_id INT, IN p_limit INT)
+BEGIN
+    WITH top_tags AS (        -- the 3 hashtags the user liked the most
+        SELECT ph.hashtag_id
+        FROM likes l
+        JOIN post_hashtags ph ON l.post_id = ph.post_id
+        WHERE l.user_id = p_user_id
+        GROUP BY ph.hashtag_id
+        ORDER BY COUNT(*) DESC, ph.hashtag_id   -- the ID decides when 2 hashtags are tied
+        LIMIT 3
+    ),
+    matches AS (              -- how many of those hashtags each post has
+        SELECT ph.post_id,
+               COUNT(*) AS tag_count,
+               GROUP_CONCAT(CONCAT('#', h.tag_name) ORDER BY h.tag_name SEPARATOR ' ') AS tag_names
+        FROM post_hashtags ph
+        JOIN top_tags t ON ph.hashtag_id = t.hashtag_id
+        JOIN hashtags h ON ph.hashtag_id = h.hashtag_id
+        GROUP BY ph.post_id
+    ),
+    parts AS (                -- the numbers we need for the score
+        SELECT p.post_id,
+               u.username AS author,
+               p.content,
+               f.follower_id IS NOT NULL AS is_followed,
+               COALESCE(m.tag_count, 0)  AS tag_count,
+               m.tag_names,
+               GetEngagement(p.post_id)  AS engagement,
+               DATEDIFF((SELECT MAX(created_at) FROM posts), p.created_at) AS days_old
+        FROM posts p
+        JOIN users u        ON p.user_id = u.user_id
+        LEFT JOIN follows f ON f.followee_id = p.user_id AND f.follower_id = p_user_id
+        LEFT JOIN matches m ON p.post_id = m.post_id
+        WHERE p.user_id <> p_user_id
+    )
+    SELECT post_id,
+           author,
+           content,
+           ROUND(10 * is_followed + 5 * tag_count + engagement / 5
+                 - LEAST(days_old / 30, 10), 1) AS score,
+           CONCAT_WS(', ',
+               IF(is_followed, CONCAT('you follow ', author), NULL),
+               IF(tag_count > 0, CONCAT('you often like ', tag_names), NULL),
+               CONCAT(engagement, ' interactions')) AS why
+    FROM parts
+    ORDER BY score DESC, post_id
+    LIMIT p_limit;
+END //
+DELIMITER ;
+
+-- Test: the top 10 posts for user 3
+CALL GetFeed(3, 10);

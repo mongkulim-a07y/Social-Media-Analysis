@@ -1,5 +1,8 @@
 """Pages for the future work. They need the tables from sql/5_Future_Work.sql."""
+from html import escape
+
 import altair as alt
+import pandas as pd
 import streamlit as st
 
 from modern import AMBER, MINT, NEED_FILE_5, bars, draw, has_table, panel
@@ -69,3 +72,35 @@ def show_archive(query):
         a.comment_text, a.created_at, a.deleted_at
         FROM comments_archive a LEFT JOIN users u ON a.user_id = u.user_id
         ORDER BY a.deleted_at DESC, a.archive_id DESC LIMIT 100"""), hide_index=True)
+
+
+def show_feed(query, connect):
+    """The best 10 posts for one user, from the procedure GetFeed."""
+    st.header("Feed")
+    if not len(query("""SELECT 1 FROM information_schema.routines
+                        WHERE routine_schema = DATABASE() AND routine_name = 'GetFeed'""")):
+        st.info(NEED_FILE_5)
+        return
+    uid = int(st.number_input("User ID", 1, value=3, step=1, key="feed_user"))
+    user = query("SELECT username FROM users WHERE user_id = %s", (uid,))
+    if user.empty:
+        st.warning("There is no user with this ID.")
+        return
+    con = connect()
+    try:
+        cur = con.cursor()
+        cur.callproc("GetFeed", (uid, 10))
+        for r in cur.stored_results():
+            df = pd.DataFrame(r.fetchall(), columns=r.column_names)
+    finally:
+        con.close()
+    with panel("feed", f"Top 10 posts for {escape(user['username'][0])}", "Highest score first"):
+        st.dataframe(df, hide_index=True)
+    with st.expander("How is the score calculated?"):
+        st.markdown("""
+- **+10** if the user follows the author
+- **+5** for each hashtag of the post that is one of the user's 3 most-liked hashtags
+- **+ engagement / 5**, so popular posts go up a little
+- **-1** for every 30 days of age, at most 10 (counted from the newest post)
+
+The user's own posts are never shown.""")
