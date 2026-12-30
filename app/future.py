@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from modern import AMBER, MINT, NEED_FILE_5, bars, draw, has_table, panel
+from real import choose_channel
 
 RED, GREY = "#F28B82", "#8E8F9B"
 
@@ -15,10 +16,15 @@ def show_sentiment(query, real=False):
     if not has_table(query, "post_sentiment"):
         st.info(NEED_FILE_5)
         return
-    t = query("""SELECT COALESCE(SUM(sentiment = 'positive'), 0) AS Positive,
-        COALESCE(SUM(sentiment = 'negative'), 0) AS Negative,
-        COALESCE(SUM(sentiment = 'neutral'), 0) AS Neutral,
-        (SELECT COUNT(*) FROM comments) - COUNT(*) AS unlabelled FROM comment_sentiment""")
+    # Only the real data has channels. None means all posts, because COALESCE(NULL, p.user_id) is p.user_id
+    channel = choose_channel(query) if real else None
+    t = query("""SELECT COALESCE(SUM(s.sentiment = 'positive'), 0) AS Positive,
+        COALESCE(SUM(s.sentiment = 'negative'), 0) AS Negative,
+        COALESCE(SUM(s.sentiment = 'neutral'), 0) AS Neutral,
+        COUNT(*) - COUNT(s.comment_id) AS unlabelled
+        FROM comments c JOIN posts p ON c.post_id = p.post_id
+        LEFT JOIN comment_sentiment s ON c.comment_id = s.comment_id
+        WHERE p.user_id = COALESCE(%s, p.user_id)""", (channel,))
     with panel("feelings", "Comments", "How people react to posts"):
         tiles = "".join(
             f'<div class="tile"><b style="color:{color}">{int(t[name][0]):,}</b><span>{name}</span></div>'
@@ -32,7 +38,8 @@ def show_sentiment(query, real=False):
         df = query("""SELECT p.post_type, s.sentiment, COUNT(*) AS comments
             FROM comment_sentiment s JOIN comments c ON s.comment_id = c.comment_id
             JOIN posts p ON c.post_id = p.post_id
-            WHERE s.sentiment <> 'neutral' GROUP BY p.post_type, s.sentiment""")
+            WHERE s.sentiment <> 'neutral' AND p.user_id = COALESCE(%s, p.user_id)
+            GROUP BY p.post_type, s.sentiment""", (channel,))
         draw(alt.Chart(df).mark_bar(cornerRadius=6).encode(
             x=alt.X("post_type:N", title=None, axis=alt.Axis(labelAngle=0)),
             xOffset=alt.XOffset("sentiment:N", sort=["positive", "negative"]),
@@ -40,8 +47,11 @@ def show_sentiment(query, real=False):
             color=alt.Color("sentiment:N", title=None, legend=alt.Legend(orient="bottom"),
                             scale=alt.Scale(domain=["positive", "negative"], range=[MINT, RED]))))
     with right, panel("reasons", "Why comments are negative", "Number of comments for each reason"):
-        draw(bars(query("""SELECT reason, COUNT(*) AS comments FROM comment_sentiment
-            WHERE sentiment = 'negative' GROUP BY reason ORDER BY comments DESC, reason"""),
+        draw(bars(query("""SELECT s.reason, COUNT(*) AS comments
+            FROM comment_sentiment s JOIN comments c ON s.comment_id = c.comment_id
+            JOIN posts p ON c.post_id = p.post_id
+            WHERE s.sentiment = 'negative' AND p.user_id = COALESCE(%s, p.user_id)
+            GROUP BY s.reason ORDER BY comments DESC, s.reason""", (channel,)),
             "reason", "comments", AMBER))
 
     with panel("worst", "Most negative posts", "Top 10, with the reasons"):
@@ -50,8 +60,9 @@ def show_sentiment(query, real=False):
             (SELECT GROUP_CONCAT(DISTINCT s.reason ORDER BY s.reason SEPARATOR ', ')
              FROM comments c JOIN comment_sentiment s ON c.comment_id = s.comment_id
              WHERE c.post_id = ps.post_id AND s.sentiment = 'negative') AS reasons
-            FROM post_sentiment ps JOIN posts p ON ps.post_id = p.post_id WHERE ps.negative > 0
-            ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10"""), hide_index=True)
+            FROM post_sentiment ps JOIN posts p ON ps.post_id = p.post_id
+            WHERE ps.negative > 0 AND p.user_id = COALESCE(%s, p.user_id)
+            ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10""", (channel,)), hide_index=True)
     st.caption("The labels are made automatically (word lists or Gemini), so some are wrong. "
                "Read a few comments to check them."
                if real else "The negative comments are made up for this project, so this page shows "

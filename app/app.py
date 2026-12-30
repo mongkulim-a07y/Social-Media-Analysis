@@ -142,6 +142,11 @@ def change(sql, params=None):
         con.close()
 
 
+def delete_real():
+    """Delete all YouTube data. The database is named here, so the sample data can never be deleted."""
+    change(f"DELETE FROM {REAL_DATABASE}.users")   # ON DELETE CASCADE also deletes everything else
+
+
 def allowed(sql):
     """Only one INSERT, UPDATE or DELETE, and the last two need a WHERE."""
     first = sql.lower().split(None, 1)[0] if sql else ""
@@ -479,7 +484,7 @@ if not theme.exists():   # created once; restart the app to apply it
                      'backgroundColor="#F6F7FB"\nsecondaryBackgroundColor="#FFFFFF"\n'
                      'textColor="#1F2440"\n')
 
-for name in ("dataset", "ai_choice", "gemini_model", "ollama_model"):   # remember these when changing page
+for name in ("dataset", "ai_choice", "gemini_model", "ollama_model", "yt_channel"):   # remember these when changing page
     if name in st.session_state:
         st.session_state[name] = st.session_state[name]
 
@@ -491,7 +496,7 @@ page = st.sidebar.radio("Social Media Analysis", pages)
 st.sidebar.selectbox("Data", [SAMPLE, REAL], key="dataset",
                      on_change=lambda: st.session_state.pop("pending", None))
 try:
-    {"Dashboard": lambda: show_dashboard(query), "YouTube": lambda: show_youtube(query),
+    {"Dashboard": lambda: show_dashboard(query), "YouTube": lambda: show_youtube(query, delete_real),
      "Sentiment": lambda: show_sentiment(query, use_real()),
      "Feed": lambda: show_feed(query, connect),
      "Manage data": manage, "AI assistant": assistant}[page]()

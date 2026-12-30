@@ -106,6 +106,14 @@ CREATE TABLE IF NOT EXISTS post_totals (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
+-- New: is the video a Short? A video with no row here is "Unknown"
+CREATE TABLE IF NOT EXISTS video_types (
+    post_id    INT,
+    video_type ENUM('Short', 'Normal') NOT NULL,
+    PRIMARY KEY (post_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
 -- ========== VIEWS: the same as files 2 and 5 ==========
 DROP VIEW IF EXISTS interactions;
 CREATE VIEW interactions AS
@@ -165,5 +173,5 @@ DELIMITER ;
 GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
 
--- Check: 10 tables and 3 views
+-- Check: 11 tables and 3 views
 SHOW FULL TABLES;

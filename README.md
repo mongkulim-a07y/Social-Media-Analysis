@@ -152,7 +152,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
 2. **Save the key.** Run `notepad .env` in the main folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
 3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
-4. **Download and save.** The easy way: in the app, choose **YouTube (real)** in the **Data** list, open **Get a YouTube channel**, paste the channel's name or link, and click **Download**. It also offers step 5. `Get YouTube Channel.bat` does the same without the app. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
+4. **Download and save.** The easy way: in the app, choose **YouTube (real)** in the **Data** list, open **Get a YouTube channel or video**, paste the channel's name or link, or a link to one video, and click **Download**. It also offers step 5. `Get YouTube Channel.bat` does the same without the app. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
    ```powershell
    python tools/get_youtube.py ChannelName
@@ -168,7 +168,10 @@ This downloads the newest videos and comments of one public channel. It goes int
    If it stops because of the free limit, run it again later and it continues. Run it again after every import too: finished labels are kept, so it is fast.
 6. In the app, choose **YouTube (real)** in the **Data** list in the sidebar.
 
-- A new channel replaces the old one in the app. Gemini labels stay in `my_data/youtube/labels.csv`, so if you download a channel again, only its new comments are sent to Google.
+- A link to one video (`watch?v=`, `youtu.be` or `shorts`) gets only that video. Choose **Keep them** to add it to the videos you have. In PowerShell, put quotes around the link.
+- For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_Real_Data.sql` again (it keeps the data).
+- In the app, choose **Keep them** to add a channel to the ones you have, or **Delete them** to start again. `Get YouTube Channel.bat` always replaces. By hand, leave out `--replace` to keep the old channels.
+- Use the **Show** list on the YouTube and Sentiment pages to see one channel. **Delete all YouTube data** empties the real database, but not the sample data, the CSV files or the Gemini labels. Gemini labels stay in `my_data/youtube/labels.csv`, so if you download a channel again, only its new comments are sent to Google.
 - Commenters get made-up names such as `yt_3fa91c02be`. Comment texts are kept, so do not share the files or show private details.
 - YouTube's rules do not let you keep API data longer than 30 days without updating it. Run step 4 again to replace it, or delete it with `DROP DATABASE social_media_real;` and delete the folder `my_data/youtube`.
 - Without step 5, the labels come from the English word lists in `tools/sentiment_words.py`, so comments in other languages are mostly labelled neutral.

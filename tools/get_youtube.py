@@ -1,7 +1,10 @@
-"""Download the newest videos and comments of one YouTube channel, with the official API.
+"""Download the newest videos and comments of one YouTube channel, or one video, with the official API.
 
     python tools/get_youtube.py ChannelName
     python tools/get_youtube.py ChannelName --videos 50 --comments 200
+    python tools/get_youtube.py "https://www.youtube.com/watch?v=..."    (only this video)
+
+It gets the newest 15 Shorts and the newest 15 normal videos (change 15 with --videos).
 
 Type the name without the @, because PowerShell does not accept it.
 Without a name, the script asks for it. A link to the channel works there too.
@@ -78,8 +81,54 @@ def clean_name(text):
     text = unquote(text.strip().strip('"'))
     found = re.search(r"@([^/?\s]+)", text)
     if not found and "/" in text:
-        sys.exit("This link has no @name. Open the channel's page and copy the name that starts with @.")
+        sys.exit("This is not a video link, and it has no @name. "
+                 "Open the channel's page and copy the name that starts with @.")
     return "@" + (found.group(1) if found else text)
+
+
+def find_videos(key, channel, limit):
+    """The newest Shorts and the newest normal videos. Returns {video id: "Short", "Normal" or ""}.
+
+    YouTube keeps a list of each kind. The list's ID is the channel's ID with UUSH (Shorts) or
+    UULF (normal videos) in place of UC. YouTube does not document these lists, so they could stop
+    working. Then we use the list of all uploads, and the type stays empty (unknown).
+    """
+    found = {}
+    for start, kind in (("UUSH", "Short"), ("UULF", "Normal")):
+        try:
+            items = ask_pages(key, "playlistItems", limit, part="contentDetails",
+                              playlistId=start + channel["id"][2:])
+        except ApiError as e:
+            if e.reason != "playlistNotFound":   # not found = the channel has no videos of this kind
+                raise
+            items = []
+        print(f"{kind} videos: {len(items)}")
+        found.update({i["contentDetails"]["videoId"]: kind for i in items})
+    if not found:
+        uploads = channel["contentDetails"]["relatedPlaylists"]["uploads"]
+        found = {i["contentDetails"]["videoId"]: "" for i in
+                 ask_pages(key, "playlistItems", limit, part="contentDetails", playlistId=uploads)}
+        print("YouTube did not say which videos are Shorts, so the type is unknown.")
+    return found
+
+
+def find_video_id(text):
+    """The ID in a link to one video, such as watch?v=ID, youtu.be/ID or shorts/ID. None for a channel."""
+    found = re.search(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([\w-]{11})(?![\w-])", text)
+    return found.group(1) if found else None
+
+
+def find_type(key, channel, video):
+    """"Short", "Normal" or "" (unknown) for one video. It looks in the same lists as find_videos."""
+    for start, kind in (("UUSH", "Short"), ("UULF", "Normal")):
+        try:
+            if ask(key, "playlistItems", part="contentDetails", videoId=video,
+                   playlistId=start + channel["id"][2:]).get("items"):
+                return kind
+        except ApiError as e:
+            if e.reason not in ("playlistNotFound", "videoNotFound"):
+                raise
+    return ""
 
 
 def write_csv(name, columns, rows):
@@ -90,17 +139,25 @@ def write_csv(name, columns, rows):
     print(f"{name}.csv: {len(rows)} rows")
 
 
-def download(key, handle, video_limit, comment_limit):
-    found = ask(key, "channels", part="snippet,contentDetails", forHandle=handle).get("items")
+def download(key, text, video_limit, comment_limit):
+    """text is a channel name, a link to a channel or a link to one video."""
+    one = find_video_id(text)
+    if one:
+        video = ask(key, "videos", part="snippet", id=one).get("items")
+        if not video:
+            sys.exit("There is no public video with this link.")
+        found = ask(key, "channels", part="snippet,contentDetails", id=video[0]["snippet"]["channelId"]).get("items")
+    else:
+        found = ask(key, "channels", part="snippet,contentDetails", forHandle=clean_name(text)).get("items")
     if not found:
-        sys.exit(f"There is no channel named {handle}. Copy the @name from the channel's page.")
+        sys.exit("The channel of this video was not found." if one else
+                 f"There is no channel named {clean_name(text)}. Copy the @name from the channel's page.")
     channel = found[0]
     name = channel["snippet"]["title"][:50]
     print(f"Channel: {name}")
 
-    uploads = channel["contentDetails"]["relatedPlaylists"]["uploads"]
-    ids = [i["contentDetails"]["videoId"] for i in
-           ask_pages(key, "playlistItems", video_limit, part="contentDetails", playlistId=uploads)]
+    types = {one: find_type(key, channel, one)} if one else find_videos(key, channel, video_limit)
+    ids = list(types)
     videos = []
     for i in range(0, len(ids), 50):   # at most 50 videos in each request
         videos += ask(key, "videos", part="snippet,statistics", id=",".join(ids[i:i + 50])).get("items", [])
@@ -138,23 +195,24 @@ def download(key, handle, video_limit, comment_limit):
     write_csv("posts", ["post_ref", "username", "content", "post_type", "created_at"], posts)
     write_csv("comments", ["post_ref", "username", "comment_text", "created_at"], comments)
     write_csv("totals", ["post_ref", "views", "likes", "comments"], totals)
+    write_csv("types", ["post_ref", "video_type"], [[v["id"], types[v["id"]]] for v in videos if types[v["id"]]])
 
 
 def main():
     parser = argparse.ArgumentParser(description="Download one YouTube channel with the official API.")
-    parser.add_argument("channel", nargs="?", help="the @name of the channel, typed without the @")
-    parser.add_argument("--videos", type=int, default=30, help="number of newest videos (default 30)")
+    parser.add_argument("channel", nargs="?", help="the @name of the channel, typed without the @, or a video link")
+    parser.add_argument("--videos", type=int, default=15, help="number of newest videos of each type (default 15)")
     parser.add_argument("--comments", type=int, default=100, help="most comments per video (default 100)")
     options = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
     key = get_key("YOUTUBE_API_KEY")
     if not key:
         sys.exit("No YouTube key was found. Put YOUTUBE_API_KEY=your_key in the file .env. See the README.")
-    channel = options.channel or input("Channel name or link: ")
+    channel = options.channel or input("Channel name or link, or a video link: ")
     if not channel.strip():
-        sys.exit("No channel name was typed.")
+        sys.exit("Nothing was typed.")
     try:
-        download(key, clean_name(channel), options.videos, options.comments)
+        download(key, channel, options.videos, options.comments)
     except ApiError as e:
         sys.exit(f"YouTube said: {e}. No files were changed.")
     print("Done. Next: python tools/import_csv.py my_data/youtube --real --replace --save")
