@@ -5,6 +5,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from pathlib import Path
+from future import show_sentiment
 from modern import apply_style, show_dashboard
 
 # ---- Settings: change these to match your computer ----
@@ -29,6 +30,8 @@ follows(follower_id, followee_id, created_at)  -- followee is the one being foll
 hashtags(hashtag_id, tag_name)
 post_hashtags(post_id, hashtag_id)
 post_views(view_id, user_id, post_id, source['feed','profile','hashtag','share'], viewed_at)  -- user_id is who saw the post
+comment_sentiment(comment_id, sentiment['positive','negative','neutral'], reason)  -- reason explains negative comments
+post_sentiment(post_id, positive, negative, neutral, negative_percent)  -- a view: number of comments of each kind
 interactions(interaction_type['like','comment','share'], user_id, post_id, created_at)  -- user_id is who made the interaction
 user_summary(user_id, username, country, total_posts, followers, engagement_received)
 Use these exact names. interactions and user_summary are views: never write view_interactions or view_user_summary.
@@ -83,7 +86,7 @@ If several names share first place, say that they tied."""
 
 CHANGE_RULES = """
 Reply with ONE INSERT, UPDATE or DELETE statement only, no explanation. UPDATE and DELETE must have a specific WHERE.
-Change only the tables. NEVER change user_summary or interactions: they are views calculated from the tables.
+Change only the tables. NEVER change user_summary, interactions or post_sentiment: they are views calculated from the tables.
 In INSERT never give user_id for a new user, post_id for a new post, or created_at: MySQL fills them in.
 Totals are not stored. A like is one row in likes: one user liking one post, at most once per post.
 Example, add 3 likes to user "someone" (3 different users like their newest post):
@@ -132,7 +135,7 @@ def allowed(sql):
 
 def check(sql):
     """Ask MySQL to check a change without running it. Returns the error, or None."""
-    view = re.match(r"(insert\s+into|update|delete\s+from)\s+`?(user_summary|interactions)\b", sql, re.I)
+    view = re.match(r"(insert\s+into|update|delete\s+from)\s+`?(user_summary|interactions|post_sentiment)\b", sql, re.I)
     if view:
         return f"{view.group(2)} is a view calculated from the tables, so it cannot be changed"
     con = connect(readonly=False)
@@ -465,8 +468,9 @@ for name in ("ai_choice", "gemini_model", "ollama_model"):   # remember the AI w
     if name in st.session_state:
         st.session_state[name] = st.session_state[name]
 
-page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Manage data", "AI assistant"])
+page = st.sidebar.radio("Social Media Analysis", ["Dashboard", "Sentiment", "Manage data", "AI assistant"])
 try:
-    {"Dashboard": lambda: show_dashboard(query), "Manage data": manage, "AI assistant": assistant}[page]()
+    {"Dashboard": lambda: show_dashboard(query), "Sentiment": lambda: show_sentiment(query),
+     "Manage data": manage, "AI assistant": assistant}[page]()
 except mysql.connector.Error as e:
     st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")

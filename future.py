@@ -1,0 +1,53 @@
+"""Pages for the future work. They need the tables from sql/5_Future_Work.sql."""
+import altair as alt
+import streamlit as st
+
+from modern import AMBER, MINT, NEED_FILE_5, bars, draw, has_table, panel
+
+RED, GREY = "#F28B82", "#8E8F9B"
+
+
+def show_sentiment(query):
+    st.header("Sentiment")
+    if not has_table(query, "post_sentiment"):
+        st.info(NEED_FILE_5)
+        return
+    t = query("""SELECT COALESCE(SUM(sentiment = 'positive'), 0) AS Positive,
+        COALESCE(SUM(sentiment = 'negative'), 0) AS Negative,
+        COALESCE(SUM(sentiment = 'neutral'), 0) AS Neutral,
+        (SELECT COUNT(*) FROM comments) - COUNT(*) AS unlabelled FROM comment_sentiment""")
+    with panel("feelings", "Comments", "How people react to posts"):
+        tiles = "".join(
+            f'<div class="tile"><b style="color:{color}">{int(t[name][0]):,}</b><span>{name}</span></div>'
+            for name, color in (("Positive", MINT), ("Negative", RED), ("Neutral", GREY)))
+        st.markdown(f'<div class="tiles">{tiles}</div>', unsafe_allow_html=True)
+        if int(t["unlabelled"][0]):
+            st.caption(f"{int(t['unlabelled'][0])} newer comments have no label, so they are not counted.")
+
+    left, right = st.columns(2)
+    with left, panel("by_type", "Positive and negative by post type", "Number of comments"):
+        df = query("""SELECT p.post_type, s.sentiment, COUNT(*) AS comments
+            FROM comment_sentiment s JOIN comments c ON s.comment_id = c.comment_id
+            JOIN posts p ON c.post_id = p.post_id
+            WHERE s.sentiment <> 'neutral' GROUP BY p.post_type, s.sentiment""")
+        draw(alt.Chart(df).mark_bar(cornerRadius=6).encode(
+            x=alt.X("post_type:N", title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("sentiment:N", sort=["positive", "negative"]),
+            y=alt.Y("comments:Q", title=None), tooltip=["post_type", "sentiment", "comments"],
+            color=alt.Color("sentiment:N", title=None, legend=alt.Legend(orient="bottom"),
+                            scale=alt.Scale(domain=["positive", "negative"], range=[MINT, RED]))))
+    with right, panel("reasons", "Why comments are negative", "Number of comments for each reason"):
+        draw(bars(query("""SELECT reason, COUNT(*) AS comments FROM comment_sentiment
+            WHERE sentiment = 'negative' GROUP BY reason ORDER BY comments DESC, reason"""),
+            "reason", "comments", AMBER))
+
+    with panel("worst", "Most negative posts", "Top 10, with the reasons"):
+        st.dataframe(query("""SELECT ps.post_id, p.post_type, p.content, ps.positive, ps.negative,
+            ps.neutral, ps.negative_percent,
+            (SELECT GROUP_CONCAT(DISTINCT s.reason ORDER BY s.reason SEPARATOR ', ')
+             FROM comments c JOIN comment_sentiment s ON c.comment_id = s.comment_id
+             WHERE c.post_id = ps.post_id AND s.sentiment = 'negative') AS reasons
+            FROM post_sentiment ps JOIN posts p ON ps.post_id = p.post_id WHERE ps.negative > 0
+            ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id LIMIT 10"""), hide_index=True)
+    st.caption("The negative comments are made up for this project, so this page shows the method, "
+               "not real findings.")

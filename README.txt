@@ -31,7 +31,7 @@ GEMINI (OPTIONAL, MUCH FASTER AI)
   so do not use it with real people's information.
 
 CHECK
-  The dashboard should show 100 users, 400 posts and 3,703 interactions.
+  The dashboard should show 100 users, 400 posts and 3,849 interactions.
 
 PROBLEMS
   Database error:        open Services in Windows and start MySQL.

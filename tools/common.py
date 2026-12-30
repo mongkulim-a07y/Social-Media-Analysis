@@ -7,15 +7,20 @@ import mysql.connector
 SQL_FILE = Path(__file__).parent.parent / "sql" / "5_Future_Work.sql"
 
 
+def read_options():
+    """Options typed after the script name. --gemini is only used by label_sentiment.py."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=3306, help="MySQL port")
+    parser.add_argument("--gemini", action="store_true", help="label with Gemini (label_sentiment.py)")
+    return parser.parse_args()
+
+
 def connect():
     """Log in with the read-only account. These scripts never change the database.
 
-    Use a FRESH database (files 1 and 2 only), so the sample data is always the same.
+    Use a FRESH database, not the one you work with, so the sample data is always the same.
     """
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=3306, help="MySQL port")
-    port = parser.parse_args().port
-    return mysql.connector.connect(host="127.0.0.1", port=port, database="social_media",
+    return mysql.connector.connect(host="127.0.0.1", port=read_options().port, database="social_media",
                                    user="viewer", password="viewer123")
 
 
