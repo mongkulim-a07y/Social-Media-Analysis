@@ -1,0 +1,41 @@
+"""Shared helpers for the scripts that make the sample data in sql/5_Future_Work.sql."""
+import argparse
+from pathlib import Path
+
+import mysql.connector
+
+SQL_FILE = Path(__file__).parent.parent / "sql" / "5_Future_Work.sql"
+
+
+def connect():
+    """Log in with the read-only account. These scripts never change the database.
+
+    Use a FRESH database (files 1 and 2 only), so the sample data is always the same.
+    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=3306, help="MySQL port")
+    port = parser.parse_args().port
+    return mysql.connector.connect(host="127.0.0.1", port=port, database="social_media",
+                                   user="viewer", password="viewer123")
+
+
+def write_data(name, table, columns, rows):
+    """Replace the rows between the BEGIN DATA and END DATA lines of one block in the SQL file."""
+    begin, end = f"-- BEGIN DATA {name}\n", f"-- END DATA {name}\n"
+    parts = []
+    for i in range(0, len(rows), 1000):   # 1000 rows in each INSERT
+        values = ",\n".join("(" + ", ".join(to_sql(v) for v in row) + ")" for row in rows[i:i + 1000])
+        parts.append(f"INSERT IGNORE INTO {table} ({', '.join(columns)}) VALUES\n{values};\n")
+    text = SQL_FILE.read_text(encoding="utf-8")
+    before, rest = text.split(begin)
+    after = rest.split(end)[1]
+    SQL_FILE.write_text(before + begin + "\n".join(parts) + end + after, encoding="utf-8", newline="\n")
+    print(f"{name}: {len(rows)} rows written to {SQL_FILE.name}")
+
+
+def to_sql(value):
+    if value is None:
+        return "NULL"
+    if isinstance(value, int):
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"

@@ -28,10 +28,13 @@ shares(share_id, user_id, post_id, created_at)
 follows(follower_id, followee_id, created_at)  -- followee is the one being followed
 hashtags(hashtag_id, tag_name)
 post_hashtags(post_id, hashtag_id)
+post_views(view_id, user_id, post_id, source['feed','profile','hashtag','share'], viewed_at)  -- user_id is who saw the post
 interactions(interaction_type['like','comment','share'], user_id, post_id, created_at)  -- user_id is who made the interaction
 user_summary(user_id, username, country, total_posts, followers, engagement_received)
 Use these exact names. interactions and user_summary are views: never write view_interactions or view_user_summary.
 Engagement = likes + comments + shares.
+For the views of a post ALWAYS use the function GetViews(post_id).
+Engagement rate in % = 100 * GetEngagement(post_id) / NULLIF(GetViews(post_id), 0)
 likes, comments and shares are TABLES, not columns of posts.
 For the engagement of a post ALWAYS use the function GetEngagement(post_id). Do not join likes, comments or shares for it.
 Example, average engagement by post type:

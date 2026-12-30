@@ -4,8 +4,9 @@ from pathlib import Path
 import altair as alt
 import streamlit as st
 
-MINT, AMBER, PINK, SKY = "#A9DFD8", "#FCB859", "#F2C8ED", "#28AEF3"
-ACCENTS = [MINT, AMBER, PINK, SKY]
+MINT, AMBER, PINK, SKY, LILAC = "#A9DFD8", "#FCB859", "#F2C8ED", "#28AEF3", "#B7A6F6"
+ACCENTS = [MINT, AMBER, PINK, SKY, LILAC]
+NEED_FILE_5 = "Run sql/5_Future_Work.sql in MySQL Workbench (as root) to turn this on."
 
 THEME = """[theme]
 base="dark"
@@ -75,17 +76,25 @@ def area(df, x, y, color):
         x=alt.X(f"{x}:O", title=None), y=alt.Y(f"{y}:Q", title=None), tooltip=[x, y])
 
 
+def has_table(query, name):
+    """True if the table or view exists. The new parts need sql/5_Future_Work.sql."""
+    return len(query("""SELECT 1 FROM information_schema.tables
+        WHERE table_schema = DATABASE() AND table_name = %s""", (name,))) > 0
+
+
 def show_dashboard(query):
+    has_views = has_table(query, "post_views")
     left, right = st.columns([2, 1])
     with left, panel("overview", "Overview", "Social media activity summary"):
         t = query("""SELECT (SELECT COUNT(*) FROM users) AS Users,
             (SELECT COUNT(*) FROM posts) AS Posts,
             (SELECT COUNT(*) FROM interactions) AS Interactions,
-            (SELECT COUNT(*) FROM follows) AS Follows""")
+            (SELECT COUNT(*) FROM follows) AS Follows"""
+            + (", (SELECT COUNT(*) FROM post_views) AS Views" if has_views else ""))
         tiles = "".join(
             f'<div class="tile"><i style="color:{color}">{icon}</i>'
             f'<b>{int(t[name][0]):,}</b><span>{name}</span></div>'
-            for name, icon, color in zip(t.columns, "☻✎♥✚", ACCENTS))
+            for name, icon, color in zip(t.columns, "☻✎♥✚◉", ACCENTS))
         st.markdown(f'<div class="tiles">{tiles}</div>', unsafe_allow_html=True)
     with right, panel("mix", "Interaction mix", "Likes, comments and shares"):
         df = query("""SELECT interaction_type AS type, COUNT(*) AS total
@@ -131,3 +140,15 @@ def show_dashboard(query):
         draw(bars(query("""SELECT tag_name, COUNT(*) AS uses FROM hashtags
             JOIN post_hashtags USING (hashtag_id) GROUP BY tag_name
             ORDER BY uses DESC LIMIT 5"""), "tag_name", "uses", AMBER))
+
+    if not has_views:
+        st.info("Post views and engagement rate are not set up yet. " + NEED_FILE_5)
+        return
+    left, right = st.columns(2)
+    with left, panel("rate", "Engagement rate by post type", "Average of engagement / views, in %"):
+        draw(bars(query("""SELECT post_type, CAST(ROUND(AVG(100 * GetEngagement(post_id)
+            / NULLIF(GetViews(post_id), 0)), 1) AS DOUBLE) AS rate
+            FROM posts GROUP BY post_type ORDER BY rate DESC"""), "post_type", "rate", LILAC))
+    with right, panel("sources", "Views by source", "Where users saw the posts"):
+        draw(bars(query("""SELECT source, COUNT(*) AS views FROM post_views
+            GROUP BY source ORDER BY views DESC"""), "source", "views", SKY))

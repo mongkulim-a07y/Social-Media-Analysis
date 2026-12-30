@@ -38,6 +38,10 @@ Built for the Database Analysis and Design course, class DS-G3. All the data is 
 
 If the app's database already works, `Setup.bat` does not change it.
 
+### Already have the database?
+
+Setup does not change a database that already works. To add the new features and keep your data, open `sql/5_Future_Work.sql` in MySQL Workbench as root and run it. You can run it again safely.
+
 ## Open the app
 
 Double-click `Start App.bat`. Keep the black window open while you use the app, and close it to stop.
@@ -95,8 +99,12 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 1. In MySQL Workbench, log in as root and run these files in order:
    1. `sql/1_DDL.sql` (deletes and rebuilds the `social_media` database)
    2. `sql/2_View_Procedure_Function_Trigger.sql`
-   3. `sql/readonly_user.sql`
-   4. `sql/app_user.sql`
+   3. `sql/3_DQL.sql` (optional: the queries in the report. Run it before file 5 to get the same results)
+   4. `sql/5_Future_Work.sql`
+   5. `sql/readonly_user.sql`
+   6. `sql/app_user.sql`
+
+   `sql/4_DML.sql` is optional too. It changes the sample data, so run it last.
 2. In PowerShell, inside the app folder, run:
 
    ```powershell
@@ -114,6 +122,10 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 | `modern.py` | Dashboard design and queries |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
+| `sql/3_DQL.sql` | Analysis queries 1-10 |
+| `sql/4_DML.sql` | Insert, update and delete examples |
+| `sql/5_Future_Work.sql` | Future work: post views and engagement rate |
+| `tools/` | Scripts that made the sample data in file 5. The app does not need them |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |
 | `Setup.bat` | Sets everything up the first time |
