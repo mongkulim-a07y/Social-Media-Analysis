@@ -1,4 +1,4 @@
-"""The YouTube page. It reads the database social_media_real (see sql/6_Real_Data.sql)."""
+"""The YouTube page. It reads the database social_media_real (see sql/6_YouTube_Data.sql)."""
 import os
 import subprocess
 import sys
@@ -170,7 +170,7 @@ def show_youtube(query, delete_all):
             st.caption("Unknown = downloaded before this table was added, or YouTube did not say. "
                        "Older videos had more time to get views, so check the oldest date before you compare.")
         else:
-            st.info("Run sql/6_Real_Data.sql in MySQL Workbench (as root) again to turn this on. "
+            st.info("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again to turn this on. "
                     "It keeps your data. Then download the channel again.")
 
     with panel("yt_top", "Most viewed videos", "Engagement rate = (likes + comments) / views, in %"):

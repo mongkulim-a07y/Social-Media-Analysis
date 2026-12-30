@@ -13,7 +13,7 @@ The folder can have these files (UTF-8). Any of them can be left out:
     types.csv     post_ref, video_type (Short or Normal)   (only with --real)
 post_ref is any name for a post inside your files. It tells which post a comment belongs to.
 Dates look like 2026-11-01 09:00:00 or 2026-11-01.
---real uses the database social_media_real (from sql/6_Real_Data.sql) instead of social_media.
+--real uses the database social_media_real (from sql/6_YouTube_Data.sql) instead of social_media.
 --real --replace deletes the old real data first, so only the new files are left.
 Bad rows are skipped, and the script says why. Rows that are already saved are not added twice.
 """
@@ -189,14 +189,14 @@ def main():
                                       database="social_media_real" if options.real else "social_media")
     except mysql.connector.Error as e:
         if options.real and e.errno in (1044, 1049):   # the real database does not exist yet
-            sys.exit("Run sql/6_Real_Data.sql in MySQL Workbench (as root) first.")
+            sys.exit("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) first.")
         sys.exit(f"Could not open the database: {e.msg}")
     posts = {}   # post_ref -> (post_id, time of the post)
     try:
         cur = con.cursor()
         if files.get("types") and not find(cur, "SHOW TABLES LIKE 'video_types'", ()):
             files.pop("types")   # an older database: save everything except the types
-            print("Video types were not saved. Run sql/6_Real_Data.sql in MySQL Workbench (as root) again.")
+            print("Video types were not saved. Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again.")
         if options.replace:
             cur.execute("DELETE FROM users")   # ON DELETE CASCADE also deletes everything else
         steps = {"users": add_user, "posts": add_post, "comments": add_comment, "totals": add_totals,

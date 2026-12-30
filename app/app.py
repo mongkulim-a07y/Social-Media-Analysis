@@ -13,7 +13,7 @@ from real import REAL_SCHEMA, show_youtube
 # ---- Settings: change these to match your computer ----
 HOST = "localhost"
 DATABASE = "social_media"
-REAL_DATABASE = "social_media_real"   # real YouTube data, made by sql/6_Real_Data.sql
+REAL_DATABASE = "social_media_real"   # real YouTube data, made by sql/6_YouTube_Data.sql
 SAMPLE, REAL = "Sample data", "YouTube (real)"   # the choices in the sidebar
 APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
 READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by sql/readonly_user.sql
@@ -502,6 +502,6 @@ try:
      "Manage data": manage, "AI assistant": assistant}[page]()
 except mysql.connector.Error as e:
     if use_real() and e.errno in (1044, 1049):   # the real database does not exist yet
-        st.info("Run sql/6_Real_Data.sql in MySQL Workbench (as root) to turn on the real data.")
+        st.info("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) to turn on the real data.")
     else:
         st.error(f"Database error: {e.msg}. Check the settings at the top of app.py.")

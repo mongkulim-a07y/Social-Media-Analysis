@@ -1,5 +1,5 @@
 -- Social Media Data Analysis (MySQL)
--- Real data: a second, empty database for real YouTube data
+-- YouTube data: a second, empty database for real YouTube videos and comments
 -- Run as root, after readonly_user.sql and app_user.sql.
 -- It never touches the social_media database, so the report's results stay the same.
 -- Then fill it with tools/get_youtube.py and tools/import_csv.py. See the README.

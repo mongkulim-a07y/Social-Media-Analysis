@@ -151,7 +151,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
 2. **Save the key.** Run `notepad .env` in the main folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
-3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
+3. **Make the database.** In MySQL Workbench, run `sql/6_YouTube_Data.sql` as root.
 4. **Download and save.** The easy way: in the app, choose **YouTube (real)** in the **Data** list, open **Get a YouTube channel or video**, paste the channel's name or link, or a link to one video, and click **Download**. It also offers step 5. `Get YouTube Channel.bat` does the same without the app. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
    ```powershell
@@ -169,7 +169,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 6. In the app, choose **YouTube (real)** in the **Data** list in the sidebar.
 
 - A link to one video (`watch?v=`, `youtu.be` or `shorts`) gets only that video. Choose **Keep them** to add it to the videos you have. In PowerShell, put quotes around the link.
-- For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_Real_Data.sql` again (it keeps the data).
+- For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_YouTube_Data.sql` again (it keeps the data).
 - In the app, choose **Keep them** to add a channel to the ones you have, or **Delete them** to start again. `Get YouTube Channel.bat` always replaces. By hand, leave out `--replace` to keep the old channels.
 - Use the **Show** list on the YouTube and Sentiment pages to see one channel. **Delete all YouTube data** empties the real database, but not the sample data, the CSV files or the Gemini labels. Gemini labels stay in `my_data/youtube/labels.csv`, so if you download a channel again, only its new comments are sent to Google.
 - Commenters get made-up names such as `yt_3fa91c02be`. Comment texts are kept, so do not share the files or show private details.
@@ -192,7 +192,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
 | `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
-| `sql/6_Real_Data.sql` | Creates the second database, for real YouTube data |
+| `sql/6_YouTube_Data.sql` | Creates the second database, for real YouTube data |
 | `sql/merged/` | The same database with file 5 already divided into files 1-3, and `Full_Project.sql` with everything in one file. The app and `Setup.bat` do not use it |
 | `tools/import_csv.py` | Loads CSV files into the database |
 | `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
