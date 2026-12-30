@@ -5,6 +5,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from pathlib import Path
+from keys import get_key
 from future import show_archive, show_feed, show_sentiment
 from modern import apply_style, show_dashboard
 from real import REAL_SCHEMA, show_youtube
@@ -18,8 +19,7 @@ APP_USER, APP_PASSWORD = "social_app", "ChooseNewPassword1!"
 READ_USER, READ_PASSWORD = "viewer", "viewer123"   # made by sql/readonly_user.sql
 MODEL = "qwen2.5-coder:7b"
 BACKUP_MODEL = "qwen2.5-coder:3b"   # smaller and faster, used if MODEL is not installed
-# Optional: put a Gemini API key in gemini_key.txt to use Gemini first. NEVER share that file.
-GEMINI_KEY_FILE = Path(__file__).parent / "gemini_key.txt"
+# Optional: put GEMINI_API_KEY=your_key in the file .env to use Gemini first. NEVER share that file.
 GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]   # fast models, tried in this order
 AUTO, GEMINI, OLLAMA = "Automatic", "Gemini (online)", "Ollama (local)"   # the choices on the AI page
 
@@ -209,11 +209,8 @@ def pick_model():
 
 
 def gemini_key():
-    """The key from gemini_key.txt, or an empty string."""
-    try:
-        return GEMINI_KEY_FILE.read_text(encoding="utf-8-sig").strip()
-    except (OSError, UnicodeError):
-        return ""
+    """The Gemini key from .env, or an empty string."""
+    return get_key("GEMINI_API_KEY")
 
 
 def ask_gemini(key, system, prompt, models=GEMINI_MODELS, wait=15):
@@ -321,7 +318,7 @@ def choose_ai():
     if choice == GEMINI:
         key = gemini_key()
         if not key:
-            st.warning("No Gemini key found. Put your key in a file named gemini_key.txt "
+            st.warning("No Gemini key found. Put GEMINI_API_KEY=your_key in a file named .env "
                        "in the app folder. See README.txt.")
             return False
         models, name, default = gemini_models(key), "gemini_model", GEMINI_MODELS[0]

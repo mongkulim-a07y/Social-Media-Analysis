@@ -22,11 +22,11 @@ EVERY TIME
 
 GEMINI (OPTIONAL, MUCH FASTER AI)
   1. Get your own key at https://aistudio.google.com/apikey
-  2. In this folder, make a text file named gemini_key.txt
-  3. Paste only the key in it and save.
+  2. In this folder, make a text file named .env
+  3. Write GEMINI_API_KEY=your_key in it, with your own key, and save.
   The app then uses Gemini first, and Ollama if Gemini does not work.
   To choose the AI yourself, use the "Which AI?" switch on the AI page.
-  NEVER share your key or send gemini_key.txt to anyone.
+  NEVER share your key or send .env to anyone.
   Gemini needs internet. Your questions and the results go to Google,
   so do not use it with real people's information.
 

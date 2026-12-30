@@ -3,7 +3,7 @@
 Run on a fresh database (files 1, 2 and 5):  python tools/sample_data/label_sentiment.py --port 3306
 The normal way uses the word lists in tools/sentiment_words.py. It is simple, works offline and is easy to explain.
 Add --gemini to let Gemini choose the labels. This sends the comment texts to Google and
-needs gemini_key.txt. If Gemini fails, the word lists are used.
+needs GEMINI_API_KEY in the file .env. If Gemini fails, the word lists are used.
 """
 import json
 import sys
@@ -12,14 +12,17 @@ from pathlib import Path
 from common import connect, read_options, write_data
 
 TOOLS = Path(__file__).parent.parent
-sys.path.append(str(TOOLS))   # sentiment_words.py is one folder up
+sys.path += [str(TOOLS), str(TOOLS.parent)]   # sentiment_words.py and keys.py are in these folders
+from keys import get_key   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
 
 
 def label_with_gemini(texts):
     """Ask Gemini to label all the different texts at once. Returns {text: (sentiment, reason)}."""
     import requests
-    key = (TOOLS.parent / "gemini_key.txt").read_text(encoding="utf-8-sig").strip()
+    key = get_key("GEMINI_API_KEY")
+    if not key:
+        raise ValueError("no Gemini key")
     prompt = ("Label each social media comment. Reply with a JSON list in the same order. Each item: "
               '{"sentiment": "positive", "negative" or "neutral", "reason": 1-3 words, such as '
               '"price", "slow service" or "great photo", or null if there is no clear reason}.\n'

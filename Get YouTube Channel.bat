@@ -6,8 +6,6 @@ echo ============================================
 echo   Get the videos and comments of a YouTube channel
 echo ============================================
 echo.
-if not exist "youtube_key.txt" goto nokey
-
 rem Find Python the same way as Start App.bat
 set "PY="
 python -c "import requests, mysql.connector" >nul 2>nul
@@ -55,9 +53,6 @@ echo If the app is already open, refresh the page.
 pause
 exit /b 0
 
-:nokey
-echo youtube_key.txt was not found in this folder.
-echo See "Use real YouTube data" in README.md to get a free key.
 :failed
 echo.
 echo It did NOT finish. Read the message above.

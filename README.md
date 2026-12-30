@@ -73,13 +73,19 @@ The label under each answer shows which AI was used.
 2. Open PowerShell in the app folder and run:
 
    ```powershell
-   notepad gemini_key.txt
+   notepad .env
    ```
 
-3. Click **Yes**, paste only the key, and save. The file name must be exactly `gemini_key.txt`.
+3. Click **Yes**, add this line with your key after the `=`, and save. The file name must be exactly `.env`:
+
+   ```
+   GEMINI_API_KEY=your_key
+   ```
+
+   `.env.example` shows every key the app can use. An old `gemini_key.txt` file still works too.
 
 > [!CAUTION]
-> Never share your key or upload `gemini_key.txt`. The `.gitignore` file stops Git from uploading it.
+> Never share your key or upload `.env`. The `.gitignore` file stops Git from uploading it.
 
 ### Questions to try
 
@@ -144,7 +150,7 @@ Imported rows change the totals and the query results. Back up the database firs
 This downloads the newest videos and comments of one public channel. It goes into a second database, `social_media_real`, so the sample data and the report's results do not change.
 
 1. **Get a free key.** In [Google Cloud Console](https://console.cloud.google.com/), create a project, turn on **YouTube Data API v3**, then choose **Credentials > Create credentials > API key**.
-2. **Save the key.** Run `notepad youtube_key.txt` in the app folder, paste only the key, and save. Git does not upload this file. Never share it.
+2. **Save the key.** Run `notepad .env` in the app folder, add the line `YOUTUBE_API_KEY=your_key`, and save. Git does not upload this file. Never share it.
 3. **Make the database.** In MySQL Workbench, run `sql/6_Real_Data.sql` as root.
 4. **Download and save.** The easy way: double-click `Get YouTube Channel.bat` and paste the channel's name or link. It also offers step 5. Or do it by hand. Use the @name from the channel's page, but type it without the @ (PowerShell does not accept it):
 
@@ -153,7 +159,7 @@ This downloads the newest videos and comments of one public channel. It goes int
    python tools/import_csv.py my_data/youtube --real --replace --save
    ```
 
-5. **Label the comments with Gemini** (best for Khmer or mixed comments). It needs `gemini_key.txt`, and sends the comment texts to Google without usernames:
+5. **Label the comments with Gemini** (best for Khmer or mixed comments). It needs `GEMINI_API_KEY` in `.env`, and sends the comment texts to Google without usernames:
 
    ```powershell
    python tools/label_gemini.py
@@ -176,6 +182,8 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `modern.py` | Dashboard design and queries |
 | `future.py` | Sentiment page, Feed page and Archive tab |
 | `real.py` | YouTube page |
+| `keys.py` | Reads the API keys from `.env` |
+| `.env.example` | Shows which keys you can add. Copy it to `.env` |
 | `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
 | `sql/3_DQL.sql` | Analysis queries 1-10 |
@@ -205,7 +213,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 | Database error | Open **Services** in Windows and start **MySQL80** |
 | AI cannot connect | Open **Ollama** from the Start menu |
 | "The app is not set up yet" | Run `Setup.bat` again |
-| Gemini is not used | Check the file name `gemini_key.txt`, and read the reason under the answer |
+| Gemini is not used | Check the line `GEMINI_API_KEY=` in the file `.env`, and read the reason under the answer |
 | Colours look wrong the first time | Close the app and start it again |
 | Ollama is too slow | Use Gemini, or switch to the smaller model (below) |
 

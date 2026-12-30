@@ -5,7 +5,7 @@
 
 Type the name without the @, because PowerShell does not accept it.
 Without a name, the script asks for it. A link to the channel works there too.
-It needs a free key in youtube_key.txt (see the README). NEVER share that file.
+It needs a free key: YOUTUBE_API_KEY in the file .env (see the README). NEVER share that file.
 It writes CSV files to my_data/youtube. Load them with tools/import_csv.py --real.
 Names of commenters are not saved: each person gets a made-up name such as yt_3fa91c02be.
 """
@@ -21,7 +21,10 @@ from urllib.parse import unquote
 import requests
 
 ROOT = Path(__file__).parent.parent
-KEY_FILE, FOLDER = ROOT / "youtube_key.txt", ROOT / "my_data" / "youtube"
+sys.path.append(str(ROOT))   # keys.py is in the app folder
+from keys import get_key   # noqa: E402
+
+FOLDER = ROOT / "my_data" / "youtube"
 CAMBODIA = timezone(timedelta(hours=7))
 COUNTRIES = {"KH": "Cambodia", "TH": "Thailand", "VN": "Vietnam", "LA": "Laos", "US": "United States"}
 
@@ -144,10 +147,9 @@ def main():
     parser.add_argument("--comments", type=int, default=100, help="most comments per video (default 100)")
     options = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
-    try:
-        key = KEY_FILE.read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        sys.exit("youtube_key.txt was not found in the app folder. See the README.")
+    key = get_key("YOUTUBE_API_KEY")
+    if not key:
+        sys.exit("No YouTube key was found. Put YOUTUBE_API_KEY=your_key in the file .env. See the README.")
     channel = options.channel or input("Channel name or link: ")
     if not channel.strip():
         sys.exit("No channel name was typed.")

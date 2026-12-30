@@ -3,7 +3,7 @@
     python tools/label_gemini.py              label every comment
     python tools/label_gemini.py --limit 100  label only 100 new texts first, to check the result
 
-Run it after tools/import_csv.py --real. It needs gemini_key.txt.
+Run it after tools/import_csv.py --real. It needs GEMINI_API_KEY in the file .env.
 It sends the comment texts (no usernames) to Google.
 Finished labels are kept in my_data/youtube/labels.csv. So if it stops, for example because
 of the free limit, run it again later and it continues. Delete that file to start again.
@@ -20,6 +20,9 @@ import mysql.connector
 import requests
 
 ROOT = Path(__file__).parent.parent
+sys.path.append(str(ROOT))   # keys.py is in the app folder
+from keys import get_key   # noqa: E402
+
 LABELS_FILE = ROOT / "my_data" / "youtube" / "labels.csv"
 MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]   # the same models as app.py
 GROUP = 100   # texts in each request
@@ -118,10 +121,9 @@ def main():
     parser.add_argument("--port", type=int, default=3306, help="MySQL port")
     options = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
-    try:
-        key = (ROOT / "gemini_key.txt").read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        sys.exit("gemini_key.txt was not found in the app folder. See the README.")
+    key = get_key("GEMINI_API_KEY")
+    if not key:
+        sys.exit("No Gemini key was found. Put GEMINI_API_KEY=your_key in the file .env. See the README.")
 
     con = mysql.connector.connect(host="127.0.0.1", port=options.port, database="social_media_real",
                                   user="social_app", password="ChooseNewPassword1!")
