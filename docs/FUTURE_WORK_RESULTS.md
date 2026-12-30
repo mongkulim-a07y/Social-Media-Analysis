@@ -1,5 +1,7 @@
 # Future work: queries and results
 
+> File 5 is now part of files 1-3. The old files are in Git, in commit c7bfd8b.
+
 These results come from a fresh database: files 1, 2 and 5, with file 5 run in full before the queries.
 
 **How to read the results:** the views, the 146 negative comments and the 20 deleted posts are made up for this project. The results show that the queries work. They are not findings about real social media.

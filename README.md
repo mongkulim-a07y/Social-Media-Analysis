@@ -42,13 +42,13 @@ If the app's database already works, `Setup.bat` does not change it.
 
 ### Already have the database?
 
-Setup does not change a database that already works. To add the new features and keep your data, open `sql/5_Future_Work.sql` in MySQL Workbench as root and run it. You can run it again safely.
+Setup does not change a database that already works. If a page says that your database is an older version, run `sql/1_DDL.sql` and then `sql/2_View_Procedure_Function_Trigger.sql` in MySQL Workbench as root. This deletes your changes and builds the sample data again.
 
 ## Open the app
 
 Double-click `Start App.bat`. Keep the black window open while you use the app, and close it to stop.
 
-After a new setup, the dashboard shows **100 users, 400 posts and 3,849 interactions**. The report says 3,703, because file 5 was written later and adds 146 negative comments.
+After a new setup, the dashboard shows **100 users, 400 posts and 3,849 interactions**. The report says 3,703, because 146 negative comments were added later. The report's original SQL files are in Git, in commit `c7bfd8b`.
 
 ## Choose the AI
 
@@ -107,12 +107,11 @@ The AI can make mistakes, even when there is no error. Read the SQL before you c
 1. In MySQL Workbench, log in as root and run these files in order:
    1. `sql/1_DDL.sql` (deletes and rebuilds the `social_media` database)
    2. `sql/2_View_Procedure_Function_Trigger.sql`
-   3. `sql/3_DQL.sql` (optional: the queries in the report. Run it before file 5 to get the same results)
-   4. `sql/5_Future_Work.sql`
-   5. `sql/readonly_user.sql`
-   6. `sql/app_user.sql`
+   3. `sql/3_DQL.sql` (optional: the analysis queries)
+   4. `sql/readonly_user.sql`
+   5. `sql/app_user.sql`
 
-   `sql/4_DML.sql` is optional too. It changes the sample data, so run it last.
+   `sql/4_DML.sql` is optional too. It changes the sample data, so run it last. `sql/Full_Project.sql` has files 1-4 in one file.
 2. In PowerShell, inside the main folder, run:
 
    ```powershell
@@ -187,19 +186,18 @@ This downloads the newest videos and comments of one public channel. It goes int
 | `app/real.py` | YouTube page |
 | `app/keys.py` | Reads the API keys from `.env` |
 | `.env.example` | Shows which keys you can add. Copy it to `.env` |
-| `sql/1_DDL.sql` | Creates the 8 tables and the sample data |
+| `sql/1_DDL.sql` | Creates the 12 tables and the sample data |
 | `sql/2_View_Procedure_Function_Trigger.sql` | Creates the views, procedures, functions and triggers |
-| `sql/3_DQL.sql` | Analysis queries 1-10 |
+| `sql/3_DQL.sql` | Analysis queries 1-19 |
 | `sql/4_DML.sql` | Insert, update and delete examples |
-| `sql/5_Future_Work.sql` | Future work: post views, engagement rate, sentiment, the archive of deleted posts and the feed |
 | `sql/6_YouTube_Data.sql` | Creates the second database, for real YouTube data |
-| `sql/merged/` | The same database with file 5 already divided into files 1-3, and `Full_Project.sql` with everything in one file. The app and `Setup.bat` do not use it |
+| `sql/Full_Project.sql` | Files 1-4 in one file. If you change one of them, change this file too |
 | `tools/import_csv.py` | Loads CSV files into the database |
 | `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
 | `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
 | `tools/sentiment_words.py` | Word lists for simple sentiment labels |
 | `tools/example_csv/` | Example files for the import |
-| `tools/sample_data/` | Scripts that made the sample data in file 5. You do not need to run them |
+| `tools/sample_data/` | Scripts that made part of the sample data. They only show how it was made and cannot run any more |
 | `sql/readonly_user.sql` | Creates the read-only account |
 | `sql/app_user.sql` | Creates the account that can change data |
 | `Setup.bat` | Sets everything up the first time |

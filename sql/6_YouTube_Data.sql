@@ -8,7 +8,7 @@
 CREATE DATABASE IF NOT EXISTS social_media_real;
 USE social_media_real;
 
--- ========== TABLES: the same 8 tables as 1_DDL.sql ==========
+-- ========== TABLES: the same 8 main tables as 1_DDL.sql ==========
 -- users = the channel and the commenters, posts = videos.
 -- likes, shares and follows stay empty, because YouTube does not say who liked a video.
 CREATE TABLE IF NOT EXISTS users (
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS shares (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
--- The same table as in 5_Future_Work.sql
+-- The same table as in 1_DDL.sql
 CREATE TABLE IF NOT EXISTS comment_sentiment (
     comment_id INT,
     sentiment  ENUM('positive', 'negative', 'neutral') NOT NULL,
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS video_types (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
--- ========== VIEWS: the same as files 2 and 5 ==========
+-- ========== VIEWS: the same as file 2 ==========
 DROP VIEW IF EXISTS interactions;
 CREATE VIEW interactions AS
 SELECT 'like' AS interaction_type, user_id, post_id, created_at FROM likes

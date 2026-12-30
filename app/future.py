@@ -1,11 +1,11 @@
-"""Pages for the future work. They need the tables from sql/5_Future_Work.sql."""
+"""Pages for the future work. They need the newer tables from sql/1_DDL.sql."""
 from html import escape
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from modern import AMBER, MINT, NEED_FILE_5, bars, draw, has_table, panel
+from modern import AMBER, MINT, OLD_DATABASE, bars, draw, has_table, panel
 from real import choose_channel
 
 RED, GREY = "#F28B82", "#8E8F9B"
@@ -14,7 +14,7 @@ RED, GREY = "#F28B82", "#8E8F9B"
 def show_sentiment(query, real=False):
     st.header("Sentiment")
     if not has_table(query, "post_sentiment"):
-        st.info(NEED_FILE_5)
+        st.info(OLD_DATABASE)
         return
     # Only the real data has channels. None means all posts, because COALESCE(NULL, p.user_id) is p.user_id
     channel = choose_channel(query) if real else None
@@ -72,7 +72,7 @@ def show_sentiment(query, real=False):
 def show_archive(query):
     """The Archive tab in Manage data. Triggers in MySQL fill these tables."""
     if not has_table(query, "posts_archive"):
-        st.info(NEED_FILE_5)
+        st.info(OLD_DATABASE)
         return
     st.caption("MySQL triggers copy posts and comments here before they are deleted. Newest first.")
     st.subheader("Deleted posts")
@@ -92,7 +92,7 @@ def show_feed(query, connect):
     st.header("Feed")
     if not len(query("""SELECT 1 FROM information_schema.routines
                         WHERE routine_schema = DATABASE() AND routine_name = 'GetFeed'""")):
-        st.info(NEED_FILE_5)
+        st.info(OLD_DATABASE)
         return
     uid = int(st.number_input("User ID", 1, value=3, step=1, key="feed_user"))
     user = query("SELECT username FROM users WHERE user_id = %s", (uid,))

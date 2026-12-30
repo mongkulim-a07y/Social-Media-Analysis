@@ -1,7 +1,10 @@
 -- Social Media Data Analysis (MySQL)
--- DQL: analysis queries 1-10
+-- DQL: analysis queries 1-19
 -- Prepared by: Kna Seva (queries 1-5), Vorn Leam (queries 6-10)
 -- Run after 2_View_Procedure_Function_Trigger.sql and before 4_DML.sql.
+
+-- NOTE: this version has 146 more comments than the report, so queries 2, 5 and 10
+-- give slightly different results. The report's original SQL files are in Git, in commit c7bfd8b.
 
 USE social_media;
 
@@ -169,4 +172,128 @@ WHERE pe.like_count + pe.comment_count + pe.share_count >
       + (SELECT COUNT(*) FROM shares) )
       / (SELECT COUNT(*) FROM posts)
 ORDER BY total_engagement DESC, pe.post_id  -- post_id keeps tied posts in the same order
-LIMIT 5;  -- top 5 of the 174 posts above the average of 9.26
+LIMIT 5;  -- top 5 of the 191 posts above the average of 9.62
+
+-- ---------- Queries 11-19 (future work) ----------
+
+-- ------------------------------------------------------------
+-- Query 11: Top 10 posts with the most views
+-- total_views counts every view, unique_viewers counts each user once
+-- ------------------------------------------------------------
+SELECT p.post_id,
+       u.username                AS author,
+       p.post_type,
+       p.content,
+       COUNT(*)                  AS total_views,
+       COUNT(DISTINCT v.user_id) AS unique_viewers
+FROM post_views v
+JOIN posts p ON v.post_id = p.post_id
+JOIN users u ON p.user_id = u.user_id
+GROUP BY p.post_id, u.username, p.post_type, p.content
+ORDER BY total_views DESC, p.post_id
+LIMIT 10;
+
+-- ------------------------------------------------------------
+-- Query 12: Top 10 posts with the highest engagement rate
+-- Engagement rate = engagement / views * 100
+-- NULLIF gives NULL instead of dividing by 0 when a post has no views
+-- ------------------------------------------------------------
+SELECT post_id,
+       content,
+       GetEngagement(post_id) AS engagement,
+       GetViews(post_id)      AS views,
+       ROUND(100 * GetEngagement(post_id) / NULLIF(GetViews(post_id), 0), 1) AS engagement_rate
+FROM posts
+ORDER BY engagement_rate DESC, post_id
+LIMIT 10;
+
+-- ------------------------------------------------------------
+-- Query 13: Average engagement rate for each post type
+-- ------------------------------------------------------------
+SELECT post_type,
+       COUNT(*)                   AS total_posts,
+       ROUND(AVG(GetViews(post_id)), 1) AS avg_views,
+       ROUND(AVG(100 * GetEngagement(post_id) / NULLIF(GetViews(post_id), 0)), 1) AS avg_engagement_rate
+FROM posts
+GROUP BY post_type
+ORDER BY avg_engagement_rate DESC;
+
+-- ------------------------------------------------------------
+-- Query 14: Where views come from
+-- ------------------------------------------------------------
+SELECT source,
+       COUNT(*) AS total_views,
+       ROUND(100 * COUNT(*) / (SELECT COUNT(*) FROM post_views), 1) AS percent
+FROM post_views
+GROUP BY source
+ORDER BY total_views DESC;
+
+-- ------------------------------------------------------------
+-- Query 15: Top 10 most negative posts, with the reasons
+-- ------------------------------------------------------------
+SELECT ps.post_id,
+       p.post_type,
+       p.content,
+       ps.positive,
+       ps.negative,
+       ps.neutral,
+       ps.negative_percent,
+       (SELECT GROUP_CONCAT(DISTINCT s.reason ORDER BY s.reason SEPARATOR ', ')
+        FROM comments c
+        JOIN comment_sentiment s ON c.comment_id = s.comment_id
+        WHERE c.post_id = ps.post_id AND s.sentiment = 'negative') AS reasons
+FROM post_sentiment ps
+JOIN posts p ON ps.post_id = p.post_id
+WHERE ps.negative > 0
+ORDER BY ps.negative DESC, ps.negative_percent DESC, ps.post_id
+LIMIT 10;
+
+-- ------------------------------------------------------------
+-- Query 16: Most common reasons for negative comments
+-- ------------------------------------------------------------
+SELECT reason,
+       COUNT(*) AS total_comments
+FROM comment_sentiment
+WHERE sentiment = 'negative'
+GROUP BY reason
+ORDER BY total_comments DESC, reason;
+
+-- ------------------------------------------------------------
+-- Query 17: What makes a post negative?
+-- Negative post = more negative than positive comments. Mixed = the same number.
+-- ------------------------------------------------------------
+SELECT t.post_group,
+       COUNT(*)                                                  AS total_posts,
+       ROUND(AVG(GetViews(t.post_id)), 1)                        AS avg_views,
+       ROUND(AVG((SELECT COUNT(*) FROM likes l    WHERE l.post_id = t.post_id)), 1) AS avg_likes,
+       ROUND(AVG((SELECT COUNT(*) FROM comments c WHERE c.post_id = t.post_id)), 1) AS avg_comments,
+       ROUND(AVG((SELECT COUNT(*) FROM shares s   WHERE s.post_id = t.post_id)), 1) AS avg_shares,
+       ROUND(AVG(100 * GetEngagement(t.post_id) / NULLIF(GetViews(t.post_id), 0)), 1) AS avg_engagement_rate
+FROM (SELECT post_id,
+             CASE WHEN negative > positive THEN 'Negative'
+                  WHEN positive > negative THEN 'Positive'
+                  ELSE 'Mixed' END AS post_group
+      FROM post_sentiment) t
+GROUP BY t.post_group
+ORDER BY t.post_group;
+
+-- ------------------------------------------------------------
+-- Query 18: Number of posts deleted each month
+-- ------------------------------------------------------------
+SELECT DATE_FORMAT(deleted_at, '%Y-%m') AS deleted_month,
+       COUNT(*) AS deleted_posts
+FROM posts_archive
+GROUP BY DATE_FORMAT(deleted_at, '%Y-%m')
+ORDER BY deleted_month;
+
+-- ------------------------------------------------------------
+-- Query 19: Average engagement of deleted posts and kept posts
+-- ------------------------------------------------------------
+SELECT 'Kept' AS post_group,
+       COUNT(*) AS total_posts,
+       ROUND(AVG(GetEngagement(post_id)), 2) AS avg_engagement,
+       ROUND(AVG(GetViews(post_id)), 1)      AS avg_views
+FROM posts
+UNION ALL
+SELECT 'Deleted', COUNT(*), ROUND(AVG(engagement), 2), ROUND(AVG(views), 1)
+FROM posts_archive;

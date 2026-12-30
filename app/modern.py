@@ -6,7 +6,9 @@ import streamlit as st
 
 MINT, AMBER, PINK, SKY, LILAC = "#A9DFD8", "#FCB859", "#F2C8ED", "#28AEF3", "#B7A6F6"
 ACCENTS = [MINT, AMBER, PINK, SKY, LILAC]
-NEED_FILE_5 = "Run sql/5_Future_Work.sql in MySQL Workbench (as root) to turn this on."
+OLD_DATABASE = ("Your database is an older version without this part. To add it, run sql/1_DDL.sql and then "
+                "sql/2_View_Procedure_Function_Trigger.sql in MySQL Workbench (as root). "
+                "WARNING: this deletes your changes and builds the sample data again.")
 
 THEME = """[theme]
 base="dark"
@@ -77,7 +79,7 @@ def area(df, x, y, color):
 
 
 def has_table(query, name):
-    """True if the table or view exists. The new parts need sql/5_Future_Work.sql."""
+    """True if the table or view exists. An older database does not have the newer parts."""
     return len(query("""SELECT 1 FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_name = %s""", (name,))) > 0
 
@@ -142,7 +144,7 @@ def show_dashboard(query):
             ORDER BY uses DESC LIMIT 5"""), "tag_name", "uses", AMBER))
 
     if not has_views:
-        st.info("Post views and engagement rate are not set up yet. " + NEED_FILE_5)
+        st.info("Post views and engagement rate are not set up yet. " + OLD_DATABASE)
         return
     left, right = st.columns(2)
     with left, panel("rate", "Engagement rate by post type", "Average of engagement / views, in %"):

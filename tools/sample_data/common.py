@@ -1,4 +1,8 @@
-"""Shared helpers for the scripts that make the sample data in sql/5_Future_Work.sql."""
+"""Shared helpers for the scripts that made part of the sample data in sql/1_DDL.sql.
+
+They were used once, to write sql/5_Future_Work.sql. That file is now part of files 1-3,
+so these scripts only show how the data was made. They cannot run any more.
+"""
 import argparse
 from pathlib import Path
 
