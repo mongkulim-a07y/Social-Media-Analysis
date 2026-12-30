@@ -117,9 +117,15 @@ def schema():
 
 
 def connect(readonly=True):
+    """Get a connection from a pool. Opening a new one is slow, so the pool keeps 3 open and
+    close() gives the connection back. Each database and account has its own pool."""
     user, password = (READ_USER, READ_PASSWORD) if readonly else (APP_USER, APP_PASSWORD)
-    return mysql.connector.connect(host=HOST, database=REAL_DATABASE if use_real() else DATABASE,
-                                   user=user, password=password, autocommit=True)
+    database = REAL_DATABASE if use_real() else DATABASE
+    settings = {"host": HOST, "database": database, "user": user, "password": password, "autocommit": True}
+    try:
+        return mysql.connector.connect(pool_name=f"{database}_{user}", pool_size=3, **settings)
+    except mysql.connector.errors.PoolError:   # all 3 are busy: open one more, only for this query
+        return mysql.connector.connect(**settings)
 
 
 def query(sql, params=None):
