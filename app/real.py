@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import altair as alt
+import pandas as pd
 import streamlit as st
 
 from modern import ACCENTS, AMBER, MINT, bars, draw, has_table, panel
@@ -175,6 +176,78 @@ def show_title_words(query, channel):
                    "Khmer has no spaces between words, so a whole Khmer phrase counts as one word.")
 
 
+def compare_groups(df):
+    """For each group of videos: the % of positive and negative comments, and how far that is from usual.
+
+    df has one row for each video and group: user_id, positive, negative, comments, group_name.
+    "Usual" is the % of the same channel, so a channel with angry viewers does not change the result.
+    """
+    df = df.copy()
+    channels = df.drop_duplicates("post_id").groupby("user_id")[["positive", "negative", "comments"]].sum()
+    for name in ("positive", "negative"):   # how many comments we expect if the video is a usual one
+        df[f"usual_{name}"] = df["comments"] * df["user_id"].map(channels[name] / channels["comments"])
+    result = df.dropna(subset="group_name").groupby("group_name", observed=True).agg(
+        videos=("post_id", "size"), comments=("comments", "sum"), positive=("positive", "sum"),
+        negative=("negative", "sum"), usual_positive=("usual_positive", "sum"),
+        usual_negative=("usual_negative", "sum")).reset_index()
+    for name in ("positive", "negative"):
+        # + 0.0 shows 0 instead of -0
+        result[f"{name}_percent"] = (100 * result[name] / result["comments"]).round(1)
+        result[f"{name}_vs_usual"] = (100 * (result[name] - result[f"usual_{name}"]) / result["comments"]).round(1) + 0.0
+    return result[["group_name", "videos", "comments", "positive_percent", "positive_vs_usual",
+                   "negative_percent", "negative_vs_usual"]]
+
+
+def show_causes(query, channel):
+    """What do videos with more positive or negative comments have in common?"""
+    with panel("yt_causes", "What in the video goes with positive or negative comments?",
+               "% of the saved comments. vs usual: +5 = 5 points more than the same channel's normal %"):
+        look = st.segmented_control("Look at", ["Type", "Length", "Day posted", "Title words"], default="Type",
+                                    key="yt_cause", label_visibility="collapsed") or "Type"
+        kind = length = "NULL"   # an older database does not have these two tables
+        joins = ""
+        if has_table(query, "video_types"):
+            kind, joins = "v.video_type", "LEFT JOIN video_types v ON p.post_id = v.post_id "
+        if has_table(query, "video_lengths"):
+            length, joins = "l.seconds", joins + "LEFT JOIN video_lengths l ON p.post_id = l.post_id"
+        df = query(f"""SELECT p.post_id, p.user_id, p.content, WEEKDAY(p.created_at) AS day,
+            {kind} AS kind, {length} AS seconds,
+            CAST(s.positive AS DOUBLE) AS positive, CAST(s.negative AS DOUBLE) AS negative,
+            CAST(s.positive + s.negative + s.neutral AS SIGNED) AS comments
+            FROM posts p JOIN post_sentiment s ON p.post_id = s.post_id {joins}
+            WHERE p.user_id = COALESCE(%s, p.user_id)""", (channel,))
+        if df.empty:
+            st.info("There are no labelled comments yet.")
+            return
+
+        if look == "Type":
+            df["group_name"] = df["kind"].fillna("Unknown")
+        elif look == "Length":   # not for Shorts: they are all short, so they would only repeat "Type"
+            df["group_name"] = pd.cut(df["seconds"].astype(float).where(df["kind"] != "Short"),
+                                      [0, 180, 900, 3600, float("inf")], right=False,
+                                      labels=["Under 3 minutes", "3 to 15 minutes", "15 to 60 minutes",
+                                              "1 hour or more"])
+        elif look == "Day posted":
+            days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            df["group_name"] = pd.Categorical.from_codes(df["day"].astype(int), days)   # keeps Monday first
+        else:   # a video is in one group for each word of its title
+            df["group_name"] = df["content"].map(lambda title: sorted(title_words(title)))
+            df = df.explode("group_name")
+
+        result = compare_groups(df)
+        if look == "Title words":
+            result = result[result["videos"] >= 2].sort_values(["negative_vs_usual", "group_name"],
+                                                               ascending=[False, True])
+        if result.empty:
+            st.info("No word is used in 2 or more titles." if look == "Title words" else
+                    "There are no video lengths yet. Download the channel again.")
+            return
+        st.dataframe(result.rename(columns={"group_name": look.lower().replace(" ", "_")}), hide_index=True)
+        st.caption("This shows a link, not the cause: something else in the videos can be the real reason. "
+                   "Groups with few videos or comments can be luck. Click a column name to sort."
+                   + (" Shorts are not counted here." if look == "Length" else ""))
+
+
 def show_youtube(query, delete_all):
     st.header("YouTube data")
     if st.session_state.pop("yt_deleted", False):
@@ -284,3 +357,5 @@ def show_youtube(query, delete_all):
             WHERE p.user_id = COALESCE(%s, p.user_id)
             GROUP BY s.video_group ORDER BY s.video_group""", (channel,)), hide_index=True)
         st.caption("With only a few videos in a group, the averages are not reliable.")
+
+    show_causes(query, channel)

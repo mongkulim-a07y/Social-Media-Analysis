@@ -12,12 +12,13 @@ import warnings
 from pathlib import Path
 
 import mysql.connector
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tools")]
 logging.disable(logging.WARNING)   # Streamlit warns when it runs without a browser
 from get_youtube import clean_name, find_video_id, to_seconds   # noqa: E402
-from real import title_words   # noqa: E402
+from real import compare_groups, title_words   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
 from streamlit.testing.v1 import AppTest   # noqa: E402
 
@@ -65,6 +66,15 @@ class TestSmallFunctions(unittest.TestCase):
 
     def test_title_words(self):
         self.assertEqual(title_words("The BEST food (2024) - ម្ហូបខ្មែរ"), {"best", "food", "ម្ហូបខ្មែរ"})
+
+    def test_compare_groups(self):
+        """Channel 1 has 20% negative comments and channel 2 has 50%. "vs usual" compares inside each channel."""
+        df = pd.DataFrame({"post_id": [1, 2, 3], "user_id": [1, 1, 2], "positive": [5, 0, 5],
+                           "negative": [0, 4, 5], "comments": [10, 10, 10], "group_name": ["A", "B", "B"]})
+        a, b = compare_groups(df).to_dict("records")
+        self.assertEqual((a["videos"], a["negative_percent"], a["negative_vs_usual"]), (1, 0, -20))
+        self.assertEqual((b["videos"], b["negative_percent"], b["negative_vs_usual"]), (2, 45, 10))   # usual: 35
+        self.assertEqual((a["positive_percent"], a["positive_vs_usual"]), (50, 25))
 
     def test_full_project_file(self):
         """5_Full_Project.sql must have the same text as files 1-4."""
@@ -146,6 +156,20 @@ class TestPages(unittest.TestCase):
     def test_youtube_pages(self):
         connect(YOUTUBE).close()
         self.open_pages("YouTube (real)")
+
+    def test_youtube_causes(self):
+        """Every choice of "What in the video goes with positive or negative comments?" opens."""
+        connect(YOUTUBE).close()
+        at = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        at.sidebar.selectbox(key="dataset").set_value("YouTube (real)").run()
+        page = next(p for p in at.sidebar.radio[0].options if "YouTube" in p)
+        at.sidebar.radio[0].set_value(page).run()
+        if not [b for b in at.get("button_group") if b.key == "yt_cause"]:
+            self.skipTest("there is no YouTube data")
+        for look in ("Type", "Length", "Day posted", "Title words"):
+            with self.subTest(look=look):
+                at.button_group(key="yt_cause").set_value(look).run()
+                self.assertEqual([e.value for e in list(at.exception) + list(at.error)], [])
 
     def test_dashboard_numbers(self):
         """The dashboard shows the same number of users as MySQL."""
