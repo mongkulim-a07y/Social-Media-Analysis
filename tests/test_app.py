@@ -55,6 +55,14 @@ class TestSmallFunctions(unittest.TestCase):
         self.assertEqual(label_with_words("This is boring")[0], "negative")
         self.assertEqual(label_with_words("Where is this?")[0], "neutral")
 
+    def test_not_good(self):
+        """"not" before a good word makes the comment negative."""
+        for text in ("This is not good", "Not a very good video", "I don't love it", "I don\u2019t love it",
+                     "it isnt funny"):
+            self.assertEqual(label_with_words(text), ("negative", "dislike"), text)
+        for text in ("I can't wait", "Not only good but perfect", "Why not? Great video", "Isn't it beautiful"):
+            self.assertEqual(label_with_words(text)[0], "positive", text)
+
     def test_title_words(self):
         self.assertEqual(title_words("The BEST food (2024) - ម្ហូបខ្មែរ"), {"best", "food", "ម្ហូបខ្មែរ"})
 
