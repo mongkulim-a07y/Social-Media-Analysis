@@ -12,6 +12,7 @@ The folder can have these files (UTF-8). Any of them can be left out:
     totals.csv    post_ref, views, likes, comments   (only with --real)
     types.csv     post_ref, video_type (Short or Normal)   (only with --real)
     lengths.csv   post_ref, seconds   (only with --real)
+    subscribers.csv   username, subscribers   (only with --real)
 post_ref is any name for a post inside your files. It tells which post a comment belongs to.
 Dates look like 2026-11-01 09:00:00 or 2026-11-01.
 --real uses the database social_media_real (from sql/6_YouTube_Data.sql) instead of social_media.
@@ -35,7 +36,11 @@ COLUMNS = {
     "totals": ["post_ref", "views", "likes", "comments"],
     "types": ["post_ref", "video_type"],
     "lengths": ["post_ref", "seconds"],
+    "subscribers": ["username", "subscribers"],
 }
+# Files that are only for the YouTube database, and the table of each one
+REAL_TABLES = {"totals": "post_totals", "types": "video_types", "lengths": "video_lengths",
+               "subscribers": "channel_totals"}
 
 
 class BadRow(Exception):
@@ -180,6 +185,15 @@ def add_length(cur, row, posts):
     return cur.rowcount == 1   # 1 = new row
 
 
+def add_subscribers(cur, row, posts):
+    user, number = find_user(cur, row), row["subscribers"] or None   # empty = hidden
+    if number and not number.isdecimal():
+        raise BadRow("subscribers must be a whole number or empty")
+    cur.execute("""INSERT INTO channel_totals (user_id, subscribers) VALUES (%s, %s)
+                   ON DUPLICATE KEY UPDATE subscribers = VALUES(subscribers), fetched_at = NOW()""", (user, number))
+    return cur.rowcount == 1   # 1 = new row
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load CSV files into the social_media database.")
     parser.add_argument("folder", type=Path, help="folder with users.csv, posts.csv and comments.csv")
@@ -194,7 +208,7 @@ def main():
     if not options.folder.is_dir():
         sys.exit(f"There is no folder named {options.folder}")
     files = {name: read_rows(options.folder, name) for name in COLUMNS
-             if options.real or name not in ("totals", "types", "lengths")}
+             if options.real or name not in REAL_TABLES}
 
     try:
         con = mysql.connector.connect(host="127.0.0.1", port=options.port, user="social_app",
@@ -207,14 +221,14 @@ def main():
     posts = {}   # post_ref -> (post_id, time of the post)
     try:
         cur = con.cursor()
-        for name in ("types", "lengths"):   # an older database does not have these tables: skip them
-            if files.get(name) and not find(cur, f"SHOW TABLES LIKE 'video_{name}'", ()):
+        for name, table in REAL_TABLES.items():   # an older database does not have every table: skip those files
+            if files.get(name) and not find(cur, f"SHOW TABLES LIKE '{table}'", ()):
                 files.pop(name)
-                print(f"Video {name} were not saved. Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again.")
+                print(f"{name}.csv was not saved. Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again.")
         if options.replace:
             cur.execute("DELETE FROM users")   # ON DELETE CASCADE also deletes everything else
         steps = {"users": add_user, "posts": add_post, "comments": add_comment, "totals": add_totals,
-                 "types": add_type, "lengths": add_length}
+                 "types": add_type, "lengths": add_length, "subscribers": add_subscribers}
         for name in files:
             added = old = skipped = 0
             for line, row in files[name]:

@@ -155,9 +155,11 @@ def download(key, text, video_limit, comment_limit):
         video = ask(key, "videos", part="snippet", id=one).get("items")
         if not video:
             sys.exit("There is no public video with this link.")
-        found = ask(key, "channels", part="snippet,contentDetails", id=video[0]["snippet"]["channelId"]).get("items")
+        found = ask(key, "channels", part="snippet,contentDetails,statistics",
+                    id=video[0]["snippet"]["channelId"]).get("items")
     else:
-        found = ask(key, "channels", part="snippet,contentDetails", forHandle=clean_name(text)).get("items")
+        found = ask(key, "channels", part="snippet,contentDetails,statistics",
+                    forHandle=clean_name(text)).get("items")
     if not found:
         sys.exit("The channel of this video was not found." if one else
                  f"There is no channel named {clean_name(text)}. Copy the @name from the channel's page.")
@@ -201,6 +203,9 @@ def download(key, text, video_limit, comment_limit):
     users += [[user, "", "", when] for user, when in first_seen.items()]
     FOLDER.mkdir(parents=True, exist_ok=True)
     write_csv("users", ["username", "gender", "country", "created_at"], users)
+    numbers = channel.get("statistics", {})   # empty = the channel hides its subscribers
+    subscribers = "" if numbers.get("hiddenSubscriberCount") else numbers.get("subscriberCount", "")
+    write_csv("subscribers", ["username", "subscribers"], [[name, subscribers]])
     write_csv("posts", ["post_ref", "username", "content", "post_type", "created_at"], posts)
     write_csv("comments", ["post_ref", "username", "comment_text", "created_at"], comments)
     write_csv("totals", ["post_ref", "views", "likes", "comments"], totals)

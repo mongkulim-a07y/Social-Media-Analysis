@@ -33,6 +33,7 @@ post_totals(post_id, views, likes, comments, fetched_at)  -- the totals YouTube 
 video_types(post_id, video_type['Short','Normal'])  -- a video with no row here has an unknown type. Use LEFT JOIN
 video_lengths(post_id, seconds)  -- how long the video is
 video_topics(post_id, topic)  -- the topic of the video, chosen by Gemini. Can be empty. Use LEFT JOIN
+channel_totals(user_id, subscribers, fetched_at)  -- the total subscribers of a channel. NULL = hidden. Use LEFT JOIN
 GetViews(post_id) and GetEngagement(post_id) read post_totals. Engagement = likes + comments.
 The table comments has only the newest comments of each video. For the total number use post_totals.comments.
 likes, shares, follows, hashtags and post_hashtags are EMPTY.
@@ -302,7 +303,14 @@ def show_youtube(query, delete_all):
 
     with panel("yt_channels", "Compare channels", "Always shows every channel. Averages are for each video. "
                "Positive and negative = % of the saved comments"):
-        st.dataframe(query("""SELECT u.username AS channel, COUNT(*) AS videos,
+        # MAX: every row of a channel has the same number of subscribers
+        columns = join = ""
+        if has_table(query, "channel_totals"):
+            columns = """MAX(n.subscribers) AS subscribers,
+                CAST(ROUND(100 * AVG(t.views) / NULLIF(MAX(n.subscribers), 0), 1) AS DOUBLE)
+                    AS views_per_100_subscribers,"""
+            join = "LEFT JOIN channel_totals n ON u.user_id = n.user_id"
+        st.dataframe(query(f"""SELECT u.username AS channel, COUNT(*) AS videos, {columns}
             CAST(ROUND(AVG(t.views)) AS DOUBLE) AS avg_views, CAST(ROUND(AVG(t.likes)) AS DOUBLE) AS avg_likes,
             CAST(ROUND(AVG(t.comments), 1) AS DOUBLE) AS avg_comments,
             CAST(ROUND(AVG(100 * GetEngagement(p.post_id) / NULLIF(t.views, 0)), 2) AS DOUBLE)
@@ -313,8 +321,14 @@ def show_youtube(query, delete_all):
                 AS negative_percent
             FROM users u JOIN posts p ON u.user_id = p.user_id
             JOIN post_totals t ON p.post_id = t.post_id
-            LEFT JOIN post_sentiment s ON p.post_id = s.post_id
+            LEFT JOIN post_sentiment s ON p.post_id = s.post_id {join}
             GROUP BY u.user_id, u.username ORDER BY avg_views DESC, u.username"""), hide_index=True)
+        if columns:
+            st.caption("views_per_100_subscribers = average views of a video for every 100 subscribers, so small and "
+                       "big channels can be compared. YouTube rounds big numbers. Empty = hidden, or the channel was "
+                       "downloaded before this was added: download it again.")
+        else:
+            st.info(RUN_FILE_6)
 
     with panel("yt_types", "Shorts and normal videos", "Averages for each video. "
                "Positive and negative = % of the saved comments"):

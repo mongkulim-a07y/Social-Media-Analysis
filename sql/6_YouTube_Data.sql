@@ -130,6 +130,16 @@ CREATE TABLE IF NOT EXISTS video_topics (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
+-- New: the subscribers of each channel (one-to-one with the users who are channels)
+-- YouTube only gives the total, not who subscribed. NULL means the channel hides it
+CREATE TABLE IF NOT EXISTS channel_totals (
+    user_id     INT,
+    subscribers BIGINT,
+    fetched_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
 -- ========== VIEWS: the same as file 2 ==========
 DROP VIEW IF EXISTS interactions;
 CREATE VIEW interactions AS
@@ -189,5 +199,5 @@ DELIMITER ;
 GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
 
--- Check: 13 tables and 3 views
+-- Check: 14 tables and 3 views
 SHOW FULL TABLES;

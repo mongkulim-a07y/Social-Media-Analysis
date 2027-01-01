@@ -169,6 +169,7 @@ This downloads the newest videos and comments of one public channel. It goes int
 - A link to one video (`watch?v=`, `youtu.be` or `shorts`) gets only that video. Choose **Keep them** to add it to the videos you have. In PowerShell, put quotes around the link.
 - For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_YouTube_Data.sql` again (it keeps the data).
 - The YouTube page also compares videos by length and shows common words in titles. The lengths are saved when you download, so channels from before need a new download.
+- **Compare channels** shows the subscribers of each channel, and the views for every 100 subscribers. YouTube gives only the total, rounded for big channels. It does not say who subscribed, or which video they came from. Older YouTube databases need `Setup.bat` and a new download first.
 - **What in the video goes with positive or negative comments?** compares the comments by video type, length, day posted, title words and topic. It shows a link, not the cause, and groups with few videos can be luck.
 - **Topic** needs `GEMINI_API_KEY`. Click **Find topics with Gemini** and it chooses a topic from each title. Only the titles are sent to Google. `python tools/label_topics.py` does the same. If your YouTube database is older than this feature, run `Setup.bat` or `sql/6_YouTube_Data.sql` again first (it keeps the data).
 - In the app, choose **Keep them** to add a channel to the ones you have, or **Delete them** to start again. `Get YouTube Channel.bat` always replaces. By hand, leave out `--replace` to keep the old channels.
@@ -217,6 +218,8 @@ It takes about 10 seconds. `OK` at the end means that every test passed. `FAIL` 
 | `requirements.txt` | Python packages |
 | `docs/Web_App_Build_Guide.docx` | How the app was built |
 | `docs/FUTURE_WORK_RESULTS.md` | The future work queries and their results |
+| `docs/YouTube_ERD.png` | ERD of the YouTube database |
+| `docs/YouTube_RS.png` | Relational schema of the YouTube database |
 | `docs/PLAN_Future_Work.md` | The plan for the future work |
 
 ## Fix a problem
