@@ -2,6 +2,7 @@
 
     python tools/get_youtube.py ChannelName
     python tools/get_youtube.py ChannelName --videos 50 --comments 200
+    python tools/get_youtube.py ChannelName --from 2026-12-01 --to 2026-12-31    (only videos posted then)
     python tools/get_youtube.py "https://www.youtube.com/watch?v=..."    (only this video)
 
 It gets the newest 15 Shorts and the newest 15 normal videos (change 15 with --videos).
@@ -17,7 +18,7 @@ import csv
 import hashlib
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -29,6 +30,7 @@ from keys import get_key   # noqa: E402
 
 FOLDER = ROOT / "my_data" / "youtube"
 CAMBODIA = timezone(timedelta(hours=7))
+MOST_PAGES = 100   # stop after 5,000 videos when looking for old dates, to save the free limit
 COUNTRIES = {"KH": "Cambodia", "TH": "Thailand", "VN": "Vietnam", "LA": "Laos", "US": "United States"}
 
 
@@ -95,30 +97,48 @@ def clean_name(text):
     return "@" + (found.group(1) if found else text)
 
 
-def find_videos(key, channel, limit):
-    """The newest Shorts and the newest normal videos. Returns {video id: "Short", "Normal" or ""}.
+def list_videos(key, playlist, limit, first=None, last=None):
+    """The newest videos of one list, posted from first to last. Returns (video IDs, True if there are more)."""
+    first, last = str(first or ""), str(last or "9999")   # dates as text, such as 2026-12-31
+    ids, page = [], {}
+    for _ in range(MOST_PAGES):
+        data = ask(key, "playlistItems", part="contentDetails", playlistId=playlist, maxResults=50, **page)
+        days = {i["contentDetails"]["videoId"]: local_time(i["contentDetails"]["videoPublishedAt"])[:10]
+                for i in data.get("items", []) if "videoPublishedAt" in i["contentDetails"]}   # no date = private
+        ids += [video for video, day in days.items() if first <= day <= last]
+        if len(ids) > limit:
+            return ids[:limit], True
+        # The list goes from new to old. When a whole page is too old, the next pages are too
+        if not data.get("nextPageToken") or (days and max(days.values()) < first):
+            return ids, False
+        page = {"pageToken": data["nextPageToken"]}
+    return ids, True
 
+
+def find_videos(key, channel, limit, first=None, last=None):
+    """The newest Shorts and the newest normal videos. Returns ({video id: "Short", "Normal" or ""}, more).
+
+    more is True if there are other videos in these dates that were left out.
     YouTube keeps a list of each kind. The list's ID is the channel's ID with UUSH (Shorts) or
     UULF (normal videos) in place of UC. YouTube does not document these lists, so they could stop
     working. Then we use the list of all uploads, and the type stays empty (unknown).
     """
-    found = {}
+    found, worked, more = {}, False, False
     for start, kind in (("UUSH", "Short"), ("UULF", "Normal")):
         try:
-            items = ask_pages(key, "playlistItems", limit, part="contentDetails",
-                              playlistId=start + channel["id"][2:])
+            ids, left_out = list_videos(key, start + channel["id"][2:], limit, first, last)
+            worked, more = True, more or left_out
         except ApiError as e:
             if e.reason != "playlistNotFound":   # not found = the channel has no videos of this kind
                 raise
-            items = []
-        print(f"{kind} videos: {len(items)}")
-        found.update({i["contentDetails"]["videoId"]: kind for i in items})
-    if not found:
-        uploads = channel["contentDetails"]["relatedPlaylists"]["uploads"]
-        found = {i["contentDetails"]["videoId"]: "" for i in
-                 ask_pages(key, "playlistItems", limit, part="contentDetails", playlistId=uploads)}
+            ids = []
+        print(f"{kind} videos: {len(ids)}")
+        found.update({video: kind for video in ids})
+    if not worked:
+        ids, more = list_videos(key, channel["contentDetails"]["relatedPlaylists"]["uploads"], limit, first, last)
+        found = {video: "" for video in ids}
         print("YouTube did not say which videos are Shorts, so the type is unknown.")
-    return found
+    return found, more
 
 
 def find_video_id(text):
@@ -155,8 +175,11 @@ def channel_numbers(channel):
     return subscribers, numbers.get("viewCount"), numbers.get("videoCount")
 
 
-def download(key, text, video_limit, comment_limit):
-    """text is a channel name, a link to a channel or a link to one video."""
+def download(key, text, video_limit, comment_limit, first=None, last=None):
+    """text is a channel name, a link to a channel or a link to one video. The dates are only for a channel.
+
+    Returns a message that says what was downloaded.
+    """
     one = find_video_id(text)
     if one:
         video = ask(key, "videos", part="snippet", id=one).get("items")
@@ -174,7 +197,15 @@ def download(key, text, video_limit, comment_limit):
     name = channel["snippet"]["title"][:50]
     print(f"Channel: {name}")
 
-    types = {one: find_type(key, channel, one)} if one else find_videos(key, channel, video_limit)
+    more = False
+    if one:
+        types = {one: find_type(key, channel, one)}
+    else:
+        types, more = find_videos(key, channel, video_limit, first, last)
+    if not types and more:
+        sys.exit("These dates are too old: this channel has more than 5,000 newer videos.")
+    if not types:
+        sys.exit("This channel has no videos in these dates." if first or last else "This channel has no videos.")
     ids = list(types)
     videos = []
     for i in range(0, len(ids), 50):   # at most 50 videos in each request
@@ -218,6 +249,10 @@ def download(key, text, video_limit, comment_limit):
     lengths = [[v["id"], to_seconds(v["contentDetails"].get("duration", ""))] for v in videos]
     write_csv("lengths", ["post_ref", "seconds"], [row for row in lengths if row[1]])   # 0 = not known
     write_csv("types", ["post_ref", "video_type"], [[v["id"], types[v["id"]]] for v in videos if types[v["id"]]])
+    message = f"{len(videos)} {'video' if len(videos) == 1 else 'videos'} downloaded."
+    if more and (first or last):
+        message += f" There are more videos in these dates. Only the newest {video_limit} of each type were taken."
+    return message
 
 
 def main():
@@ -225,6 +260,8 @@ def main():
     parser.add_argument("channel", nargs="?", help="the @name of the channel, typed without the @, or a video link")
     parser.add_argument("--videos", type=int, default=15, help="number of newest videos of each type (default 15)")
     parser.add_argument("--comments", type=int, default=100, help="most comments per video (default 100)")
+    parser.add_argument("--from", dest="first", type=date.fromisoformat, help="first day, such as 2026-12-01")
+    parser.add_argument("--to", dest="last", type=date.fromisoformat, help="last day, such as 2026-12-31")
     options = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")   # do not stop if the window cannot show a letter
     key = get_key("YOUTUBE_API_KEY")
@@ -234,10 +271,11 @@ def main():
     if not channel.strip():
         sys.exit("Nothing was typed.")
     try:
-        download(key, channel, options.videos, options.comments)
+        message = download(key, channel, options.videos, options.comments, options.first, options.last)
     except ApiError as e:
         sys.exit(f"YouTube said: {e}. No files were changed.")
-    print("Done. Next: python tools/import_csv.py my_data/youtube --real --replace --save")
+    print("Next: python tools/import_csv.py my_data/youtube --real --replace --save")
+    print(message)   # the last line, because the app shows it
 
 
 if __name__ == "__main__":

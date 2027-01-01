@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import altair as alt
@@ -64,13 +65,18 @@ def show_download(empty):
     with st.expander("Get a YouTube channel or video", expanded=empty), st.form("yt_download"):
         channel = st.text_input("Channel name or link, or a video link",
                                 placeholder="@name or https://www.youtube.com/watch?v=...")
+        left, middle, right = st.columns(3)
+        first = left.date_input("Posted from (optional)", value=None, max_value=date.today())
+        last = middle.date_input("Posted to (optional)", value=None, max_value=date.today())
+        most = right.number_input("Most videos of each type", min_value=1, max_value=50, value=15)
         keep = st.radio("Channels already in the app", ["Keep them", "Delete them"], horizontal=True) == "Keep them"
         gemini = st.checkbox("Also label the comments with Gemini (sends the comment texts to Google, "
                              "without usernames)", help="Best for Khmer or mixed comments. It can take several "
                              "minutes. Without it, the English word lists are used. "
                              "It labels every channel in the app that has no saved Gemini labels yet.")
-        st.caption("A channel gets its newest 15 Shorts and 15 normal videos. A video link gets only that "
-                   "video. Each video has up to 100 comments. "
+        st.caption("A channel gets its newest Shorts and normal videos, 15 of each if you do not change it. "
+                   "With dates, it gets the newest videos posted on those days. Views and likes are always today's "
+                   "totals. A video link gets only that video. Each video has up to 100 comments. "
                    "The sample data does not change. Do not click anything else until it finishes.")
         clicked = st.form_submit_button("Download", type="primary")
     if not clicked:
@@ -78,9 +84,14 @@ def show_download(empty):
     if not channel.strip():
         st.warning("Type a channel name or a link first.")
         return
+    if first and last and first > last:
+        st.warning("The first date must be before the last date.")
+        return
+    dates = [*(["--from", str(first)] if first else []), *(["--to", str(last)] if last else [])]
     with st.status("Downloading from YouTube...") as box:
         # "--" means that everything after it is the name, even if it starts with "-"
-        worked, message = run_tool(box, "get_youtube.py", "--", channel.strip())
+        worked, message = run_tool(box, "get_youtube.py", "--videos", str(most), *dates, "--", channel.strip())
+        downloaded = message
         if worked:
             box.update(label="Saving in the database...")
             worked, message = run_tool(box, "import_csv.py", str(FILES), "--real", "--save",
@@ -90,7 +101,7 @@ def show_download(empty):
     if not worked:
         st.error(f"{message} The data in the app did not change.")
         return
-    st.success("The download is saved.")
+    st.success(f"The download is saved. {downloaded}")
     if gemini:
         with st.status("Labelling with Gemini...") as box:
             worked, message = run_tool(box, "label_gemini.py")

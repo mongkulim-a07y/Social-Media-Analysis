@@ -10,6 +10,7 @@ import sys
 import unittest
 import warnings
 from pathlib import Path
+from unittest.mock import patch
 
 import mysql.connector
 import pandas as pd
@@ -17,7 +18,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tools")]
 logging.disable(logging.WARNING)   # Streamlit warns when it runs without a browser
-from get_youtube import clean_name, find_video_id, to_seconds   # noqa: E402
+from get_youtube import clean_name, find_video_id, list_videos, to_seconds   # noqa: E402
 from label_topics import read_topics   # noqa: E402
 from real import channel_growth, compare_groups, title_words   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
@@ -51,6 +52,20 @@ class TestSmallFunctions(unittest.TestCase):
         self.assertEqual(to_seconds("PT45S"), 45)
         self.assertEqual(to_seconds("PT1H2M3S"), 3723)
         self.assertEqual(to_seconds("P0D"), 0)
+
+    def test_date_range(self):
+        """A fake YouTube list with 2 pages, from new to old. 31 Dec 18:00 UTC is already 1 January in Cambodia."""
+        def page(token, **days):
+            items = [{"contentDetails": {"videoId": v, "videoPublishedAt": f"{d}T18:00:00Z"}} for v, d in days.items()]
+            return {"items": items, **({"nextPageToken": token} if token else {})}
+
+        pages = [page("2", a="2026-12-31", b="2026-12-30", c="2026-12-10"), page("", d="2026-12-05", e="2026-11-01")]
+        for dates, limit, expected in ((("2026-12-06", "2026-12-31"), 9, (["b", "c", "d"], False)),
+                                       (("2026-12-06", "2026-12-31"), 2, (["b", "c"], True)),
+                                       ((None, None), 9, (["a", "b", "c", "d", "e"], False)),
+                                       (("2027-01-02", None), 9, ([], False))):
+            with self.subTest(dates=dates, limit=limit), patch("get_youtube.ask", side_effect=pages):
+                self.assertEqual(list_videos("key", "list", limit, *dates), expected)
 
     def test_word_lists(self):
         self.assertEqual(label_with_words("I love this video")[0], "positive")
