@@ -62,8 +62,11 @@ ANSWER = {"type": "ARRAY", "items": {
         "reason": {"type": "STRING", "enum": sorted({r for group in REASONS.values() for r in group})}}}}
 
 
-def ask_gemini(key, texts, known):
-    """Label one group of texts. known has the sentiment of texts that only need a reason. Returns {text: (sentiment, reason)}. Raises RuntimeError if it fails."""
+def request_gemini(key, rules, items, shape, read):
+    """Send a list to Gemini and return read(answers). Tries 4 times, then raises RuntimeError.
+
+    shape says what the answer must look like. label_topics.py uses this function too.
+    """
     problem = "no answer"
     for attempt in range(4):
         model = MODELS[attempt % len(MODELS)]
@@ -71,25 +74,13 @@ def ask_gemini(key, texts, known):
             reply = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key}, timeout=120,
-                json={"systemInstruction": {"parts": [{"text": RULES}]},
-                      "contents": [{"role": "user", "parts": [{"text": json.dumps(
-                          [{"id": i, "comment": t[:500], **({"sentiment": known[t]} if t in known else {})}
-                           for i, t in enumerate(texts)],
-                          ensure_ascii=False)}]}],
-                      "generationConfig": {"responseMimeType": "application/json", "responseSchema": ANSWER,
+                json={"systemInstruction": {"parts": [{"text": rules}]},
+                      "contents": [{"role": "user", "parts": [{"text": json.dumps(items, ensure_ascii=False)}]}],
+                      "generationConfig": {"responseMimeType": "application/json", "responseSchema": shape,
                                            "thinkingConfig": {"thinkingLevel": "low"}}})
             if reply.status_code == 200:
                 parts = reply.json()["candidates"][0]["content"]["parts"]
-                answers = json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
-                # The id says which text an answer belongs to, so a missing answer cannot move the others
-                result = {}
-                for a in answers:
-                    if 0 <= a["id"] < len(texts):
-                        text = texts[a["id"]]
-                        sentiment = known.get(text, a["sentiment"])   # never change a finished label
-                        reason = a["reason"] if a["reason"] in REASONS[sentiment] else "other"
-                        result[text] = (sentiment, reason)
-                return result
+                return read(json.loads("".join(p.get("text", "") for p in parts if not p.get("thought"))))
             if reply.status_code in (401, 403):
                 raise RuntimeError("the Gemini key was refused")
             problem = {429: "the free limit was reached", 503: "Gemini is too busy"}.get(
@@ -98,6 +89,27 @@ def ask_gemini(key, texts, known):
             problem = "no internet, or an answer that could not be read"
         time.sleep(5 * (attempt + 1))
     raise RuntimeError(problem)
+
+
+def ask_gemini(key, texts, known):
+    """Label one group of texts. Returns {text: (sentiment, reason)}.
+
+    known has the sentiment of texts that only need a reason.
+    """
+    def read(answers):
+        # The id says which text an answer belongs to, so a missing answer cannot move the others
+        result = {}
+        for a in answers:
+            if 0 <= a["id"] < len(texts):
+                text = texts[a["id"]]
+                sentiment = known.get(text, a["sentiment"])   # never change a finished label
+                reason = a["reason"] if a["reason"] in REASONS[sentiment] else "other"
+                result[text] = (sentiment, reason)
+        return result
+
+    items = [{"id": i, "comment": t[:500], **({"sentiment": known[t]} if t in known else {})}
+             for i, t in enumerate(texts)]
+    return request_gemini(key, RULES, items, ANSWER, read)
 
 
 def read_labels():

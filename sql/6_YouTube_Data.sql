@@ -122,6 +122,14 @@ CREATE TABLE IF NOT EXISTS video_lengths (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
+-- New: the topic of each video, chosen by Gemini from the title (tools/label_topics.py)
+CREATE TABLE IF NOT EXISTS video_topics (
+    post_id INT,
+    topic   VARCHAR(50) NOT NULL,
+    PRIMARY KEY (post_id),
+    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+);
+
 -- ========== VIEWS: the same as file 2 ==========
 DROP VIEW IF EXISTS interactions;
 CREATE VIEW interactions AS
@@ -181,5 +189,5 @@ DELIMITER ;
 GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
 
--- Check: 12 tables and 3 views
+-- Check: 13 tables and 3 views
 SHOW FULL TABLES;

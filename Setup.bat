@@ -335,9 +335,9 @@ set "MYSQL_PWD="
 exit /b 1
 
 :checkyoutube
-rem The newest table is video_lengths, so an older YouTube database fails this check.
+rem The newest table is video_topics, so an older YouTube database fails this check.
 set "MYSQL_PWD=viewer123"
-"%MYSQL%" -h localhost -u viewer social_media_real -e "SELECT COUNT(*) FROM video_lengths;" >nul 2>nul
+"%MYSQL%" -h localhost -u viewer social_media_real -e "SELECT COUNT(*) FROM video_topics;" >nul 2>nul
 if errorlevel 1 goto checkbad
 set "MYSQL_PWD=ChooseNewPassword1!"
 "%MYSQL%" -h localhost -u social_app social_media_real -e "SELECT COUNT(*) FROM users;" >nul 2>nul

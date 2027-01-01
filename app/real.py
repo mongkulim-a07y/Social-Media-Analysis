@@ -32,6 +32,7 @@ For the top reason of each video use RANK() in a subquery and keep only rnk = 1.
 post_totals(post_id, views, likes, comments, fetched_at)  -- the totals YouTube shows for each video
 video_types(post_id, video_type['Short','Normal'])  -- a video with no row here has an unknown type. Use LEFT JOIN
 video_lengths(post_id, seconds)  -- how long the video is
+video_topics(post_id, topic)  -- the topic of the video, chosen by Gemini. Can be empty. Use LEFT JOIN
 GetViews(post_id) and GetEngagement(post_id) read post_totals. Engagement = likes + comments.
 The table comments has only the newest comments of each video. For the total number use post_totals.comments.
 likes, shares, follows, hashtags and post_hashtags are EMPTY.
@@ -198,20 +199,39 @@ def compare_groups(df):
                    "negative_percent", "negative_vs_usual"]]
 
 
+def show_find_topics(missing):
+    """The button that asks Gemini for the topics. Nothing is sent before the click."""
+    st.info(f"{missing} videos have no topic yet. Gemini can choose one from each title.")
+    if not st.button("Find topics with Gemini (sends the video titles to Google)", key="yt_topics"):
+        return
+    with st.status("Asking Gemini...") as box:
+        worked, message = run_tool(box, "label_topics.py")
+        box.update(label="Topics finished" if worked else "Topics failed", state="complete" if worked else "error")
+    if worked:
+        st.rerun()   # show the new topics
+    st.error(message)
+
+
 def show_causes(query, channel):
     """What do videos with more positive or negative comments have in common?"""
     with panel("yt_causes", "What in the video goes with positive or negative comments?",
                "% of the saved comments. vs usual: +5 = 5 points more than the same channel's normal %"):
-        look = st.segmented_control("Look at", ["Type", "Length", "Day posted", "Title words"], default="Type",
-                                    key="yt_cause", label_visibility="collapsed") or "Type"
-        kind = length = "NULL"   # an older database does not have these two tables
+        look = st.segmented_control("Look at", ["Type", "Length", "Day posted", "Title words", "Topic"],
+                                    default="Type", key="yt_cause", label_visibility="collapsed") or "Type"
+        kind = length = topic = "NULL"   # an older database does not have these tables
         joins = ""
         if has_table(query, "video_types"):
             kind, joins = "v.video_type", "LEFT JOIN video_types v ON p.post_id = v.post_id "
         if has_table(query, "video_lengths"):
-            length, joins = "l.seconds", joins + "LEFT JOIN video_lengths l ON p.post_id = l.post_id"
+            length, joins = "l.seconds", joins + "LEFT JOIN video_lengths l ON p.post_id = l.post_id "
+        if has_table(query, "video_topics"):
+            topic, joins = "o.topic", joins + "LEFT JOIN video_topics o ON p.post_id = o.post_id"
+        elif look == "Topic":
+            st.info("Run sql/6_YouTube_Data.sql in MySQL Workbench (as root) again to turn this on. "
+                    "It keeps your data.")
+            return
         df = query(f"""SELECT p.post_id, p.user_id, p.content, WEEKDAY(p.created_at) AS day,
-            {kind} AS kind, {length} AS seconds,
+            {kind} AS kind, {length} AS seconds, {topic} AS topic,
             CAST(s.positive AS DOUBLE) AS positive, CAST(s.negative AS DOUBLE) AS negative,
             CAST(s.positive + s.negative + s.neutral AS SIGNED) AS comments
             FROM posts p JOIN post_sentiment s ON p.post_id = s.post_id {joins}
@@ -230,6 +250,12 @@ def show_causes(query, channel):
         elif look == "Day posted":
             days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
             df["group_name"] = pd.Categorical.from_codes(df["day"].astype(int), days)   # keeps Monday first
+        elif look == "Topic":
+            if df["topic"].isna().any():
+                show_find_topics(int(df["topic"].isna().sum()))
+            if df["topic"].isna().all():
+                return
+            df["group_name"] = df["topic"]
         else:   # a video is in one group for each word of its title
             df["group_name"] = df["content"].map(lambda title: sorted(title_words(title)))
             df = df.explode("group_name")
@@ -245,7 +271,8 @@ def show_causes(query, channel):
         st.dataframe(result.rename(columns={"group_name": look.lower().replace(" ", "_")}), hide_index=True)
         st.caption("This shows a link, not the cause: something else in the videos can be the real reason. "
                    "Groups with few videos or comments can be luck. Click a column name to sort."
-                   + (" Shorts are not counted here." if look == "Length" else ""))
+                   + {"Length": " Shorts are not counted here.",
+                      "Topic": " Gemini chose the topics from the titles, so some can be wrong."}.get(look, ""))
 
 
 def show_youtube(query, delete_all):

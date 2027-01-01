@@ -169,7 +169,8 @@ This downloads the newest videos and comments of one public channel. It goes int
 - A link to one video (`watch?v=`, `youtu.be` or `shorts`) gets only that video. Choose **Keep them** to add it to the videos you have. In PowerShell, put quotes around the link.
 - For a channel, it gets the newest 15 Shorts and the newest 15 normal videos. Live streams are not included. YouTube does not document how to tell Shorts apart, so if that stops working, the newest 15 uploads are used and their type is "Unknown". If your real database is older than this feature, run `sql/6_YouTube_Data.sql` again (it keeps the data).
 - The YouTube page also compares videos by length and shows common words in titles. The lengths are saved when you download, so channels from before need a new download.
-- **What in the video goes with positive or negative comments?** compares the comments by video type, length, day posted and title words. It shows a link, not the cause, and groups with few videos can be luck.
+- **What in the video goes with positive or negative comments?** compares the comments by video type, length, day posted, title words and topic. It shows a link, not the cause, and groups with few videos can be luck.
+- **Topic** needs `GEMINI_API_KEY`. Click **Find topics with Gemini** and it chooses a topic from each title. Only the titles are sent to Google. `python tools/label_topics.py` does the same. If your YouTube database is older than this feature, run `Setup.bat` or `sql/6_YouTube_Data.sql` again first (it keeps the data).
 - In the app, choose **Keep them** to add a channel to the ones you have, or **Delete them** to start again. `Get YouTube Channel.bat` always replaces. By hand, leave out `--replace` to keep the old channels.
 - Use the **Show** list on the YouTube and Sentiment pages to see one channel. **Delete all YouTube data** empties the real database, but not the sample data, the CSV files or the Gemini labels. Gemini labels stay in `my_data/youtube/labels.csv`, so if you download a channel again, only its new comments are sent to Google.
 - Commenters get made-up names such as `yt_3fa91c02be`. Comment texts are kept, so do not share the files or show private details.
@@ -205,6 +206,7 @@ It takes about 10 seconds. `OK` at the end means that every test passed. `FAIL` 
 | `tools/import_csv.py` | Loads CSV files into the database |
 | `tools/get_youtube.py` | Downloads the videos and comments of a YouTube channel |
 | `tools/label_gemini.py` | Labels the YouTube comments with Gemini |
+| `tools/label_topics.py` | Gives each YouTube video a topic with Gemini |
 | `tools/sentiment_words.py` | Word lists for simple sentiment labels |
 | `tools/example_csv/` | Example files for the import |
 | `sql/accounts.sql` | Creates the 2 accounts: one can only read, one can change data |

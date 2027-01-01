@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tools")]
 logging.disable(logging.WARNING)   # Streamlit warns when it runs without a browser
 from get_youtube import clean_name, find_video_id, to_seconds   # noqa: E402
+from label_topics import read_topics   # noqa: E402
 from real import compare_groups, title_words   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
 from streamlit.testing.v1 import AppTest   # noqa: E402
@@ -75,6 +76,13 @@ class TestSmallFunctions(unittest.TestCase):
         self.assertEqual((a["videos"], a["negative_percent"], a["negative_vs_usual"]), (1, 0, -20))
         self.assertEqual((b["videos"], b["negative_percent"], b["negative_vs_usual"]), (2, 45, 10))   # usual: 35
         self.assertEqual((a["positive_percent"], a["positive_vs_usual"]), (50, 25))
+
+    def test_read_topics(self):
+        """Gemini can answer in any order, but every title needs a topic."""
+        answers = [{"id": 1, "topic": "game  Tips"}, {"id": 0, "topic": "News"}]
+        self.assertEqual(read_topics(answers, 2), ["News", "Game tips"])
+        with self.assertRaises(ValueError):
+            read_topics(answers, 3)
 
     def test_full_project_file(self):
         """5_Full_Project.sql must have the same text as files 1-4."""
@@ -166,7 +174,7 @@ class TestPages(unittest.TestCase):
         at.sidebar.radio[0].set_value(page).run()
         if not [b for b in at.get("button_group") if b.key == "yt_cause"]:
             self.skipTest("there is no YouTube data")
-        for look in ("Type", "Length", "Day posted", "Title words"):
+        for look in ("Type", "Length", "Day posted", "Title words", "Topic"):
             with self.subTest(look=look):
                 at.button_group(key="yt_cause").set_value(look).run()
                 self.assertEqual([e.value for e in list(at.exception) + list(at.error)], [])
