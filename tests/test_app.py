@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tools")]
 logging.disable(logging.WARNING)   # Streamlit warns when it runs without a browser
 from get_youtube import clean_name, find_video_id, to_seconds   # noqa: E402
 from label_topics import read_topics   # noqa: E402
-from real import compare_groups, title_words   # noqa: E402
+from real import channel_growth, compare_groups, title_words   # noqa: E402
 from sentiment_words import label_with_words   # noqa: E402
 from streamlit.testing.v1 import AppTest   # noqa: E402
 
@@ -67,6 +67,14 @@ class TestSmallFunctions(unittest.TestCase):
 
     def test_title_words(self):
         self.assertEqual(title_words("The BEST food (2024) - ម្ហូបខ្មែរ"), {"best", "food", "ម្ហូបខ្មែរ"})
+
+    def test_channel_growth(self):
+        """From 100 to 130 subscribers in 10 days. The channel that hides its subscribers is left out."""
+        df = pd.DataFrame({"channel": ["A", "A", "A", "B"], "subscribers": [130, 100, 110, None],
+                           "saved_on": pd.to_datetime(["2026-01-11", "2026-01-01", "2026-01-05", "2026-01-01"])})
+        rows = channel_growth(df, "subscribers").to_dict("records")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([rows[0][c] for c in ("days", "gained", "gained_percent", "gained_per_day")], [10, 30, 30, 3])
 
     def test_compare_groups(self):
         """Channel 1 has 20% negative comments and channel 2 has 50%. "vs usual" compares inside each channel."""

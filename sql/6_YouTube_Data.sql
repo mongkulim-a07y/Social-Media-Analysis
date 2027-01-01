@@ -130,15 +130,40 @@ CREATE TABLE IF NOT EXISTS video_topics (
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
 );
 
--- New: the subscribers of each channel (one-to-one with the users who are channels)
--- YouTube only gives the total, not who subscribed. NULL means the channel hides it
-CREATE TABLE IF NOT EXISTS channel_totals (
-    user_id     INT,
-    subscribers BIGINT,
-    fetched_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id),
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+-- New: every channel that was downloaded, also after its videos were deleted
+-- SET NULL: deleting the user keeps the channel and its history. The next download connects them again.
+CREATE TABLE IF NOT EXISTS channels (
+    channel_id INT AUTO_INCREMENT,
+    name       VARCHAR(50) NOT NULL,
+    youtube_id VARCHAR(50),
+    user_id    INT,
+    PRIMARY KEY (channel_id),
+    UNIQUE (youtube_id),
+    UNIQUE (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL
 );
+
+-- New: the totals of each channel on each day, to see how it grows. The newest row has the current totals.
+-- YouTube only gives the number of subscribers, not who they are. NULL means the channel hides it.
+-- The tools delete rows older than 30 days, because YouTube does not let you keep them longer.
+CREATE TABLE IF NOT EXISTS channel_history (
+    channel_id  INT,
+    saved_on    DATE,
+    subscribers BIGINT,
+    views       BIGINT,
+    videos      INT,
+    PRIMARY KEY (channel_id, saved_on),
+    FOREIGN KEY (channel_id) REFERENCES channels(channel_id) ON DELETE CASCADE
+);
+
+-- An older version had the table channel_totals. Move its numbers to channel_history, then remove it.
+-- CREATE makes an empty one if it is not there, so the next lines always work.
+CREATE TABLE IF NOT EXISTS channel_totals (user_id INT, subscribers BIGINT, fetched_at DATETIME);
+INSERT IGNORE INTO channels (name, user_id)
+SELECT u.username, u.user_id FROM channel_totals t JOIN users u ON t.user_id = u.user_id;
+INSERT IGNORE INTO channel_history (channel_id, saved_on, subscribers)
+SELECT c.channel_id, DATE(t.fetched_at), t.subscribers FROM channel_totals t JOIN channels c ON t.user_id = c.user_id;
+DROP TABLE channel_totals;
 
 -- ========== VIEWS: the same as file 2 ==========
 DROP VIEW IF EXISTS interactions;
@@ -199,5 +224,5 @@ DELIMITER ;
 GRANT SELECT, EXECUTE ON social_media_real.* TO 'viewer'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON social_media_real.* TO 'social_app'@'localhost';
 
--- Check: 14 tables and 3 views
+-- Check: 15 tables and 3 views
 SHOW FULL TABLES;

@@ -12,7 +12,7 @@ The folder can have these files (UTF-8). Any of them can be left out:
     totals.csv    post_ref, views, likes, comments   (only with --real)
     types.csv     post_ref, video_type (Short or Normal)   (only with --real)
     lengths.csv   post_ref, seconds   (only with --real)
-    subscribers.csv   username, subscribers   (only with --real)
+    channels.csv  username, youtube_id, saved_on, subscribers, views, videos   (only with --real)
 post_ref is any name for a post inside your files. It tells which post a comment belongs to.
 Dates look like 2026-11-01 09:00:00 or 2026-11-01.
 --real uses the database social_media_real (from sql/6_YouTube_Data.sql) instead of social_media.
@@ -22,7 +22,7 @@ Bad rows are skipped, and the script says why. Rows that are already saved are n
 import argparse
 import csv
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import mysql.connector
@@ -36,11 +36,11 @@ COLUMNS = {
     "totals": ["post_ref", "views", "likes", "comments"],
     "types": ["post_ref", "video_type"],
     "lengths": ["post_ref", "seconds"],
-    "subscribers": ["username", "subscribers"],
+    "channels": ["username", "youtube_id", "saved_on", "subscribers", "views", "videos"],
 }
 # Files that are only for the YouTube database, and the table of each one
 REAL_TABLES = {"totals": "post_totals", "types": "video_types", "lengths": "video_lengths",
-               "subscribers": "channel_totals"}
+               "channels": "channel_history"}
 
 
 class BadRow(Exception):
@@ -185,13 +185,36 @@ def add_length(cur, row, posts):
     return cur.rowcount == 1   # 1 = new row
 
 
-def add_subscribers(cur, row, posts):
-    user, number = find_user(cur, row), row["subscribers"] or None   # empty = hidden
-    if number and not number.isdecimal():
-        raise BadRow("subscribers must be a whole number or empty")
-    cur.execute("""INSERT INTO channel_totals (user_id, subscribers) VALUES (%s, %s)
-                   ON DUPLICATE KEY UPDATE subscribers = VALUES(subscribers), fetched_at = NOW()""", (user, number))
-    return cur.rowcount == 1   # 1 = new row
+def save_history(cur, channel, day, subscribers, views, videos):
+    """Save the numbers of one channel on one day. Also used by update_channels.py. True = a new day."""
+    cur.execute("""INSERT INTO channel_history (channel_id, saved_on, subscribers, views, videos)
+                   VALUES (%s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE subscribers = VALUES(subscribers),
+                   views = VALUES(views), videos = VALUES(videos)""", (channel, day, subscribers, views, videos))
+    new = cur.rowcount == 1   # 1 = new row
+    cur.execute("DELETE FROM channel_history WHERE saved_on < CURDATE() - INTERVAL 30 DAY")   # YouTube's rule
+    return new
+
+
+def add_channel(cur, row, posts):
+    user, youtube_id = find_user(cur, row), need(row, "youtube_id", 50)
+    try:
+        day = date.fromisoformat(need(row, "saved_on"))
+    except ValueError:
+        raise BadRow(f"saved_on '{row['saved_on']}' is not a date like 2026-11-01") from None
+    numbers = [row[c] or None for c in ("subscribers", "views", "videos")]   # empty = hidden
+    if any(n is not None and not n.isdecimal() for n in numbers):
+        raise BadRow("subscribers, views and videos must be whole numbers or empty")
+    # The channel can be here from before, even if its videos were deleted. Then it keeps its history.
+    # A channel from an older version has no youtube_id yet, so we find it by its name.
+    channel = find(cur, """SELECT channel_id FROM channels WHERE youtube_id = %s OR (youtube_id IS NULL AND name = %s)
+                           ORDER BY youtube_id IS NULL LIMIT 1""", (youtube_id, row["username"]))
+    if channel:
+        cur.execute("UPDATE channels SET name = %s, youtube_id = %s, user_id = %s WHERE channel_id = %s",
+                    (row["username"], youtube_id, user, channel[0]))
+    else:
+        cur.execute("INSERT INTO channels (name, youtube_id, user_id) VALUES (%s, %s, %s)",
+                    (row["username"], youtube_id, user))
+    return save_history(cur, channel[0] if channel else cur.lastrowid, day, *numbers)
 
 
 def main():
@@ -228,7 +251,7 @@ def main():
         if options.replace:
             cur.execute("DELETE FROM users")   # ON DELETE CASCADE also deletes everything else
         steps = {"users": add_user, "posts": add_post, "comments": add_comment, "totals": add_totals,
-                 "types": add_type, "lengths": add_length, "subscribers": add_subscribers}
+                 "types": add_type, "lengths": add_length, "channels": add_channel}
         for name in files:
             added = old = skipped = 0
             for line, row in files[name]:

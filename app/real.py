@@ -33,7 +33,9 @@ post_totals(post_id, views, likes, comments, fetched_at)  -- the totals YouTube 
 video_types(post_id, video_type['Short','Normal'])  -- a video with no row here has an unknown type. Use LEFT JOIN
 video_lengths(post_id, seconds)  -- how long the video is
 video_topics(post_id, topic)  -- the topic of the video, chosen by Gemini. Can be empty. Use LEFT JOIN
-channel_totals(user_id, subscribers, fetched_at)  -- the total subscribers of a channel. NULL = hidden. Use LEFT JOIN
+channels(channel_id, name, youtube_id, user_id)  -- user_id is NULL if the channel's videos were deleted
+channel_history(channel_id, saved_on, subscribers, views, videos)  -- the totals of a channel on each day it was saved.
+For the current totals use the row with the newest saved_on of that channel. NULL = hidden. Use LEFT JOIN
 GetViews(post_id) and GetEngagement(post_id) read post_totals. Engagement = likes + comments.
 The table comments has only the newest comments of each video. For the total number use post_totals.comments.
 likes, shares, follows, hashtags and post_hashtags are EMPTY.
@@ -101,7 +103,8 @@ def show_delete(delete_all):
     """Delete every channel. The button only works after the box is ticked."""
     with st.expander("Delete all YouTube data"):
         st.warning("This deletes **every channel**, with all its videos and comments, from the database. "
-                   "You cannot undo it. The sample data and the saved Gemini labels are not deleted.",
+                   "You cannot undo it. The sample data, the saved Gemini labels and the channel growth history "
+                   "are not deleted. Download a channel again to see its history.",
                    icon="⚠️")
         sure = st.checkbox("I understand. Delete all YouTube data.", key="yt_sure")
         if st.button("Delete all", type="primary", disabled=not sure, key="yt_delete"):
@@ -176,6 +179,63 @@ def show_title_words(query, channel):
         st.dataframe(words.head(15).round({"avg_views": 0, "compared_with_usual": 2}), hide_index=True)
         st.caption("A word does not cause more views. It only shows which topics had more. "
                    "Khmer has no spaces between words, so a whole Khmer phrase counts as one word.")
+
+
+def channel_growth(df, column):
+    """How much one number of each channel grew, from its first saved day to its last."""
+    df = df.dropna(subset=column).sort_values("saved_on")   # empty = hidden
+    result = df.groupby("channel").agg(first_day=("saved_on", "first"), last_day=("saved_on", "last"),
+                                       first_number=(column, "first"), last_number=(column, "last")).reset_index()
+    result["days"] = (result["last_day"] - result["first_day"]).dt.days
+    result["gained"] = result["last_number"] - result["first_number"]
+    start = result["first_number"].where(result["first_number"] > 0)   # do not divide by 0
+    result["gained_percent"] = (100 * result["gained"] / start).round(2)
+    result["gained_per_day"] = (result["gained"] / result["days"].where(result["days"] > 0)).round(1)
+    return result
+
+
+def show_growth(query, channel):
+    """The same channel on different days."""
+    with panel("yt_growth", "Channel growth", "How much each channel grew in the last 30 days"):
+        if not has_table(query, "channel_history"):
+            st.info(RUN_FILE_6)
+            return
+        if st.button("Save today's numbers", key="yt_update", help="Gets only the totals of each channel from YouTube. "
+                     "It is fast. Click it once a day or once a week."):
+            with st.status("Asking YouTube...") as box:
+                worked, message = run_tool(box, "update_channels.py")
+                box.update(label="Finished" if worked else "Failed", state="complete" if worked else "error")
+            (st.success if worked else st.error)(message)
+        df = query("""SELECT c.name AS channel, h.saved_on, CAST(h.subscribers AS DOUBLE) AS subscribers,
+            CAST(h.views AS DOUBLE) AS views, CAST(h.videos AS DOUBLE) AS videos
+            FROM channel_history h JOIN channels c ON h.channel_id = c.channel_id
+            WHERE c.user_id = COALESCE(%s, c.user_id) AND h.saved_on >= CURDATE() - INTERVAL 30 DAY
+            ORDER BY h.saved_on""", (channel,))
+        look = st.segmented_control("Number", ["Subscribers", "Views", "Videos"], default="Subscribers",
+                                    key="yt_growth_number", label_visibility="collapsed") or "Subscribers"
+        column = look.lower()
+        df["saved_on"] = pd.to_datetime(df["saved_on"])
+        df = df.dropna(subset=column)
+        if df.empty:
+            st.info("There are no saved numbers yet. Download the channel again.")
+            return
+        result = channel_growth(df, column)
+        if result["days"].max() > 0:
+            first = df["channel"].map(result.set_index("channel")["first_number"])
+            df["gained"] = df[column] - first   # from 0, so small and big channels fit in one chart
+            draw(alt.Chart(df).mark_line(point=True).encode(
+                x=alt.X("saved_on:T", title=None, axis=alt.Axis(format="%d %b", tickCount="day", labelOverlap=True)),
+                y=alt.Y("gained:Q", title=f"{look} gained"),
+                color=alt.Color("channel:N", title=None, scale=alt.Scale(range=ACCENTS)),
+                tooltip=["channel", alt.Tooltip("saved_on:T", format="%d %B %Y"), alt.Tooltip(f"{column}:Q", format=","),
+                         alt.Tooltip("gained:Q", format=",")]))
+        else:
+            st.info("Only one day is saved. Save the numbers again on another day to see the growth.")
+        for day in ("first_day", "last_day"):
+            result[day] = result[day].dt.date
+        st.dataframe(result, hide_index=True)
+        st.caption("YouTube rounds the subscribers of big channels, so small changes do not show. Views are more exact. "
+                   "Numbers older than 30 days are deleted, because of YouTube's rules.")
 
 
 def compare_groups(df):
@@ -305,11 +365,13 @@ def show_youtube(query, delete_all):
                "Positive and negative = % of the saved comments"):
         # MAX: every row of a channel has the same number of subscribers
         columns = join = ""
-        if has_table(query, "channel_totals"):
+        if has_table(query, "channel_history"):
             columns = """MAX(n.subscribers) AS subscribers,
                 CAST(ROUND(100 * AVG(t.views) / NULLIF(MAX(n.subscribers), 0), 1) AS DOUBLE)
                     AS views_per_100_subscribers,"""
-            join = "LEFT JOIN channel_totals n ON u.user_id = n.user_id"
+            join = """LEFT JOIN channels c ON u.user_id = c.user_id
+                LEFT JOIN channel_history n ON c.channel_id = n.channel_id AND n.saved_on =
+                (SELECT MAX(saved_on) FROM channel_history WHERE channel_id = c.channel_id)"""   # the newest day
         st.dataframe(query(f"""SELECT u.username AS channel, COUNT(*) AS videos, {columns}
             CAST(ROUND(AVG(t.views)) AS DOUBLE) AS avg_views, CAST(ROUND(AVG(t.likes)) AS DOUBLE) AS avg_likes,
             CAST(ROUND(AVG(t.comments), 1) AS DOUBLE) AS avg_comments,
@@ -329,6 +391,8 @@ def show_youtube(query, delete_all):
                        "downloaded before this was added: download it again.")
         else:
             st.info(RUN_FILE_6)
+
+    show_growth(query, channel)
 
     with panel("yt_types", "Shorts and normal videos", "Averages for each video. "
                "Positive and negative = % of the saved comments"):

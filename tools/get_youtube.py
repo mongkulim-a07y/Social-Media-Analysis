@@ -148,6 +148,13 @@ def write_csv(name, columns, rows):
     print(f"{name}.csv: {len(rows)} rows")
 
 
+def channel_numbers(channel):
+    """The subscribers, views and number of videos of a channel. None = the channel hides it."""
+    numbers = channel.get("statistics", {})
+    subscribers = None if numbers.get("hiddenSubscriberCount") else numbers.get("subscriberCount")
+    return subscribers, numbers.get("viewCount"), numbers.get("videoCount")
+
+
 def download(key, text, video_limit, comment_limit):
     """text is a channel name, a link to a channel or a link to one video."""
     one = find_video_id(text)
@@ -203,9 +210,8 @@ def download(key, text, video_limit, comment_limit):
     users += [[user, "", "", when] for user, when in first_seen.items()]
     FOLDER.mkdir(parents=True, exist_ok=True)
     write_csv("users", ["username", "gender", "country", "created_at"], users)
-    numbers = channel.get("statistics", {})   # empty = the channel hides its subscribers
-    subscribers = "" if numbers.get("hiddenSubscriberCount") else numbers.get("subscriberCount", "")
-    write_csv("subscribers", ["username", "subscribers"], [[name, subscribers]])
+    write_csv("channels", ["username", "youtube_id", "saved_on", "subscribers", "views", "videos"],
+              [[name, channel["id"], datetime.now(CAMBODIA).date(), *channel_numbers(channel)]])
     write_csv("posts", ["post_ref", "username", "content", "post_type", "created_at"], posts)
     write_csv("comments", ["post_ref", "username", "comment_text", "created_at"], comments)
     write_csv("totals", ["post_ref", "views", "likes", "comments"], totals)
